@@ -12,14 +12,17 @@ export class RavNudges {
     const { dailyRav, spentToday, currency } = params;
     const remaining = dailyRav - spentToday;
 
+    const fmt = (val: number) =>
+      currency === 'FCFA' ? Math.round(val).toLocaleString('fr-FR') : val.toFixed(2);
+
     if (remaining > 15) {
       return {
         id: 'nudge_' + Date.now(),
         level: 4,
-        title: 'Opportunité Week-end ✨',
-        message: `Superbe allure ! Tu as un reliquat disponible de ${remaining.toFixed(2)} ${currency} aujourd'hui. En l'épargnant ce soir, tu augmentes ton pack week-end de +${(remaining / 2).toFixed(2)} ${currency}.`,
-        potentialDailyGain: Number((remaining / 5).toFixed(2)),
-        actionLabel: 'Verser au pack week-end'
+        title: 'Opportunité Épargne ✨',
+        message: `Superbe allure ! Tu as un reliquat disponible de ${fmt(remaining)} ${currency} aujourd'hui. En le mettant de côté ce soir, tu renforces ton épargne de +${fmt(remaining)} ${currency}.`,
+        potentialDailyGain: Number(remaining.toFixed(2)),
+        actionLabel: 'Verser en épargne'
       };
     } else if (remaining >= 0) {
       return {

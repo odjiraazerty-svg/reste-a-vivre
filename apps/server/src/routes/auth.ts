@@ -1,15 +1,36 @@
 import { FastifyPluginAsync } from 'fastify';
 import { query } from '../db/pool';
 
+let authSchemaEnsured = false;
+async function ensureAuthSchema() {
+  if (authSchemaEnsured) return;
+  try {
+    await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tracking_mode VARCHAR(20) DEFAULT 'POCKETS'`);
+    authSchemaEnsured = true;
+  } catch (err: any) {
+    console.warn('[Auth Schema Ensure Warning]', err.message);
+  }
+}
+
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
-  // Enregistrement d'un nouvel utilisateur (Zero-Bank) : support Email ou Pseudo + Initialisation des poches
+  // Enregistrement d'un nouvel utilisateur (Zero-Bank) : support Email ou Pseudo + Mode Poches/Libre
   fastify.post('/register', async (request, reply) => {
-    const { identifier, email, username, password, currency = 'EUR', initialPockets } = request.body as any;
+    const {
+      identifier,
+      email,
+      username,
+      password,
+      currency = 'EUR',
+      trackingMode = 'POCKETS',
+      initialPockets
+    } = request.body as any;
 
     const rawId = (identifier || username || email || '').trim();
     if (!rawId || !password) {
       return reply.status(400).send({ error: 'Un pseudo ou un email ainsi qu\'un mot de passe sont requis' });
     }
+
+    const resolvedTrackingMode = trackingMode === 'FREE' ? 'FREE' : 'POCKETS';
 
     // Déterminer s'il s'agit d'un email ou d'un pseudo
     const isEmail = rawId.includes('@');
@@ -17,13 +38,14 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     const finalUsername = !isEmail ? rawId.toLowerCase() : (username ? username.toLowerCase() : rawId.split('@')[0].toLowerCase());
 
     try {
+      await ensureAuthSchema();
       const passwordHash = `mock_hash_${password}`;
 
       const rows = await query(
-        `INSERT INTO users (email, username, password_hash, currency)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, email, username, currency, weekend_strategy, subscription_tier, created_at`,
-        [finalEmail, finalUsername, passwordHash, currency]
+        `INSERT INTO users (email, username, password_hash, currency, tracking_mode)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, email, username, currency, weekend_strategy, tracking_mode, subscription_tier, created_at`,
+        [finalEmail, finalUsername, passwordHash, currency, resolvedTrackingMode]
       );
 
       const user = rows[0];
@@ -58,7 +80,15 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
       const token = fastify.jwt.sign({ userId: user.id, username: user.username, email: user.email });
 
-      return { user, token };
+      return {
+        user: {
+          ...user,
+          weekendStrategy: user.weekend_strategy,
+          trackingMode: user.tracking_mode || resolvedTrackingMode,
+          subscriptionTier: user.subscription_tier
+        },
+        token
+      };
     } catch (err: any) {
       if (err.code === '23505') {
         return reply.status(409).send({ error: 'Cet identifiant (pseudo ou email) est déjà utilisé' });
@@ -77,9 +107,10 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     try {
+      await ensureAuthSchema();
       // Recherche indifférente par pseudo ou par email
       const rows = await query(
-        `SELECT id, email, username, password_hash, currency, weekend_strategy, subscription_tier
+        `SELECT id, email, username, password_hash, currency, weekend_strategy, tracking_mode, subscription_tier
          FROM users 
          WHERE LOWER(username) = $1 OR LOWER(email) = $1`,
         [loginIdentifier]
@@ -99,6 +130,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           email: user.email,
           currency: user.currency,
           weekendStrategy: user.weekend_strategy,
+          trackingMode: user.tracking_mode || 'POCKETS',
           subscriptionTier: user.subscription_tier
         },
         token
@@ -108,13 +140,34 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
+  // Changer le mode de suivi des dépenses (POCKETS ou FREE)
+  fastify.put('/tracking-mode', {
+    onRequest: [fastify.authenticate]
+  }, async (request, reply) => {
+    const { userId } = request.user as { userId: string };
+    const { trackingMode } = request.body as any;
+    const mode = trackingMode === 'FREE' ? 'FREE' : 'POCKETS';
+
+    try {
+      await ensureAuthSchema();
+      await query(
+        `UPDATE users SET tracking_mode = $1, updated_at = NOW() WHERE id = $2`,
+        [mode, userId]
+      );
+      return { success: true, trackingMode: mode };
+    } catch (err: any) {
+      return reply.status(500).send({ error: 'Erreur mise à jour mode de suivi', details: err.message });
+    }
+  });
+
   // Profil Utilisateur
   fastify.get('/me', {
     onRequest: [fastify.authenticate]
   }, async (request) => {
+    await ensureAuthSchema();
     const userPayload = request.user as { userId: string };
     const rows = await query(
-      `SELECT id, email, username, currency, weekend_strategy, safety_cushion_pct, subscription_tier, created_at
+      `SELECT id, email, username, currency, weekend_strategy, tracking_mode, safety_cushion_pct, subscription_tier, created_at
        FROM users WHERE id = $1`,
       [userPayload.userId]
     );

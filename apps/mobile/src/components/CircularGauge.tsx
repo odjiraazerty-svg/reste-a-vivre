@@ -16,7 +16,7 @@ export const CircularGauge: React.FC<CircularGaugeProps> = ({
   currency = '€'
 }) => {
   const { colors: themeColors, isDark } = useTheme();
-  const size = 220;
+  const size = 212;
   const strokeWidth = 14;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -24,13 +24,48 @@ export const CircularGauge: React.FC<CircularGaugeProps> = ({
   const ratio = totalDailyRav > 0 ? Math.min(1, Math.max(0, remainingDailyRav / totalDailyRav)) : 0;
   const strokeDashoffset = circumference * (1 - ratio);
 
+  const formattedRemaining =
+    currency === 'FCFA'
+      ? Math.round(remainingDailyRav).toLocaleString('fr-FR')
+      : remainingDailyRav.toFixed(2);
+
+  const statusMeta =
+    totalDailyRav <= 0
+      ? {
+          text: '● En attente de budget / gain',
+          color: themeColors.accentAmber,
+          bg: 'rgba(197, 161, 77, 0.14)',
+          border: 'rgba(197, 161, 77, 0.35)'
+        }
+      : remainingDailyRav <= 0
+        ? {
+            text: '● Budget du jour atteint',
+            color: themeColors.accentRose,
+            bg: 'rgba(244, 63, 94, 0.14)',
+            border: 'rgba(244, 63, 94, 0.35)'
+          }
+        : ratio < 0.25
+          ? {
+              text: '● Fin de budget proche',
+              color: themeColors.accentAmber,
+              bg: 'rgba(197, 161, 77, 0.14)',
+              border: 'rgba(197, 161, 77, 0.35)'
+            }
+          : {
+              text: '● Dans le vert pour aujourd\'hui',
+              color: '#10B981',
+              bg: 'rgba(16, 185, 129, 0.14)',
+              border: 'rgba(16, 185, 129, 0.35)'
+            };
+
   return (
     <View style={styles.container}>
       <Svg width={size} height={size} style={styles.svg}>
         <Defs>
           <LinearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
             <Stop offset="0%" stopColor={themeColors.accentEmerald} />
-            <Stop offset="100%" stopColor={themeColors.accentCyan} />
+            <Stop offset="65%" stopColor={themeColors.accentCyan} />
+            <Stop offset="100%" stopColor={themeColors.accentAmber} />
           </LinearGradient>
         </Defs>
 
@@ -39,12 +74,12 @@ export const CircularGauge: React.FC<CircularGaugeProps> = ({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)"}
+          stroke={isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(7, 33, 82, 0.08)'}
           strokeWidth={strokeWidth}
           fill="none"
         />
 
-        {/* Jauge animée */}
+        {/* Jauge lumineuse */}
         <Circle
           cx={size / 2}
           cy={size / 2}
@@ -60,13 +95,24 @@ export const CircularGauge: React.FC<CircularGaugeProps> = ({
       </Svg>
 
       <View style={styles.innerContent}>
-        <Text style={[styles.label, { color: themeColors.textSecondary }]}>DISPONIBLE AUJOURD'HUI</Text>
+        <Text style={[styles.label, { color: themeColors.textMuted }]}>DISPONIBLE AUJOURD'HUI</Text>
         <View style={styles.amountRow}>
-          <Text style={[styles.amount, { color: themeColors.textPrimary }]}>{remainingDailyRav.toFixed(2)}</Text>
-          <Text style={[styles.currency, { color: themeColors.textSecondary }]}>{currency}</Text>
+          <Text
+            style={[
+              styles.amount,
+              {
+                color: themeColors.textPrimary,
+                fontSize: formattedRemaining.length > 7 ? 28 : 34
+              }
+            ]}
+            numberOfLines={1}
+          >
+            {formattedRemaining}
+          </Text>
+          <Text style={[styles.currency, { color: themeColors.accentAmber }]}>{currency}</Text>
         </View>
-        <View style={styles.chip}>
-          <Text style={styles.chipText}>● Dans le vert pour aujourd'hui</Text>
+        <View style={[styles.chip, { backgroundColor: statusMeta.bg, borderColor: statusMeta.border }]}>
+          <Text style={[styles.chipText, { color: statusMeta.color }]}>{statusMeta.text}</Text>
         </View>
       </View>
     </View>

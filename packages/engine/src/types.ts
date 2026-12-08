@@ -4,6 +4,26 @@
 
 export type CurrencyCode = 'EUR' | 'USD' | 'CHF' | 'XOF' | 'XAF' | 'GBP';
 
+export type PayFrequency = 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'SEMI_MONTHLY' | 'MONTHLY';
+
+export interface PayScheduleConfig {
+  payFrequency: PayFrequency;
+  payDayOfMonth?: number;       // 1-31 pour MONTHLY (défaut: 28)
+  payDayOfWeek?: number;        // 0=Dim..6=Sam pour WEEKLY (défaut: 5 = Vendredi)
+  payAnchorDate?: string;       // YYYY-MM-DD pour BIWEEKLY (cycles de 14 jours)
+  workingDaysPerMonth?: number; // 20-31 pour DAILY (défaut: 26)
+}
+
+export interface DailyIncomeRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+  note?: string;
+  clientSyncId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type WeekendStrategy = 'DYNAMIC_WEIGHT' | 'WEEKEND_PACK' | 'ROLLOVER';
 
 export type SubscriptionTier = 'FREE' | 'PREMIUM_B2C' | 'B2B_CORPORATE';
@@ -85,6 +105,7 @@ export interface CycleMetrics {
   totalDays: number;
   elapsedDays: number;
   remainingDays: number;
+  payFrequency?: PayFrequency;
 }
 
 export interface DailyRavCalculationResult {

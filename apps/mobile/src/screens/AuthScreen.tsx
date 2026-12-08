@@ -37,6 +37,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [currency, setCurrency] = useState('EUR');
+  const [trackingMode, setTrackingMode] = useState<'POCKETS' | 'FREE'>('POCKETS');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -90,7 +91,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
       return;
     }
 
-    if (!isLoginMode && totalPercentage !== 100) {
+    if (!isLoginMode && trackingMode === 'POCKETS' && totalPercentage !== 100) {
       setErrorMessage(`Le total alloué à vos 4 poches fait ${totalPercentage}%. Ajustez pour atteindre 100% (ou utilisez le bouton "Équilibrer").`);
       return;
     }
@@ -105,7 +106,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
       if (isLoginMode) {
         result = await ApiService.login(identifier.trim(), password);
       } else {
-        result = await ApiService.register(identifier.trim(), password, currency, initialPockets);
+        result = await ApiService.register(
+          identifier.trim(),
+          password,
+          currency,
+          trackingMode === 'POCKETS' ? initialPockets : undefined,
+          trackingMode
+        );
       }
 
       try {
@@ -237,65 +244,109 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                 </View>
               </View>
 
-              {/* Vos 4 Poches Initiales Proposées */}
-              <View style={styles.pocketsSetupSection}>
-                <View style={styles.pocketsSetupHeader}>
-                  <Text style={styles.fieldLabel}>Vos 4 Poches Initiales</Text>
-                  <Text style={[
-                    styles.totalPctBadge,
-                    totalPercentage === 100 ? styles.totalPctValid : styles.totalPctWarning
-                  ]}>
-                    Total : {totalPercentage}% {totalPercentage === 100 ? '✅' : '⚠️'}
-                  </Text>
-                </View>
-                <Text style={styles.pocketsSetupDesc}>
-                  Ajustez les pourcentages selon votre mode de vie (modifiable à tout moment) :
-                </Text>
+              {/* Choix du Mode de Suivi : Poches guidées ou Saisie libre */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Mode de Suivi des Dépenses</Text>
+                <View style={styles.modeChoiceRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modeChoiceCard,
+                      trackingMode === 'POCKETS' && styles.modeChoiceCardActive
+                    ]}
+                    onPress={() => setTrackingMode('POCKETS')}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.modeChoiceIcon}>📁</Text>
+                    <Text style={[styles.modeChoiceTitle, trackingMode === 'POCKETS' && styles.modeChoiceTitleActive]}>
+                      Poches guidées
+                    </Text>
+                    <Text style={styles.modeChoiceSub}>4 enveloppes automatiques</Text>
+                  </TouchableOpacity>
 
-                <View style={styles.pocketsList}>
-                  {initialPockets.map(p => (
-                    <View key={p.key} style={styles.pocketRow}>
-                      <View style={styles.pocketRowLeft}>
-                        <Text style={styles.pocketIcon}>{p.icon}</Text>
-                        <View>
-                          <Text style={styles.pocketName}>{p.name}</Text>
-                          <Text style={styles.pocketRole}>
-                            {p.key === 'cushion' ? 'Amortisseur anti-découvert' : 'Dépenses courantes'}
+                  <TouchableOpacity
+                    style={[
+                      styles.modeChoiceCard,
+                      trackingMode === 'FREE' && styles.modeChoiceCardActive
+                    ]}
+                    onPress={() => setTrackingMode('FREE')}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.modeChoiceIcon}>✍️</Text>
+                    <Text style={[styles.modeChoiceTitle, trackingMode === 'FREE' && styles.modeChoiceTitleActive]}>
+                      Saisie libre
+                    </Text>
+                    <Text style={styles.modeChoiceSub}>Libellé + montant direct</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Vos 4 Poches Initiales Proposées (uniquement en mode Poches) */}
+              {trackingMode === 'POCKETS' ? (
+                <View style={styles.pocketsSetupSection}>
+                  <View style={styles.pocketsSetupHeader}>
+                    <Text style={styles.fieldLabel}>Vos 4 Poches Initiales</Text>
+                    <Text style={[
+                      styles.totalPctBadge,
+                      totalPercentage === 100 ? styles.totalPctValid : styles.totalPctWarning
+                    ]}>
+                      Total : {totalPercentage}% {totalPercentage === 100 ? '✅' : '⚠️'}
+                    </Text>
+                  </View>
+                  <Text style={styles.pocketsSetupDesc}>
+                    Ajustez les pourcentages selon votre mode de vie (modifiable à tout moment) :
+                  </Text>
+
+                  <View style={styles.pocketsList}>
+                    {initialPockets.map(p => (
+                      <View key={p.key} style={styles.pocketRow}>
+                        <View style={styles.pocketRowLeft}>
+                          <Text style={styles.pocketIcon}>{p.icon}</Text>
+                          <View>
+                            <Text style={styles.pocketName}>{p.name}</Text>
+                            <Text style={styles.pocketRole}>
+                              {p.key === 'cushion' ? 'Amortisseur anti-découvert' : 'Dépenses courantes'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.pocketControls}>
+                          <TouchableOpacity
+                            style={styles.stepBtn}
+                            onPress={() => handleAdjustPocketPct(p.key, -0.05)}
+                          >
+                            <Text style={styles.stepBtnText}>-5%</Text>
+                          </TouchableOpacity>
+
+                          <Text style={styles.pctValueText}>
+                            {Math.round(p.targetPercentage * 100)}%
                           </Text>
+
+                          <TouchableOpacity
+                            style={styles.stepBtn}
+                            onPress={() => handleAdjustPocketPct(p.key, 0.05)}
+                          >
+                            <Text style={styles.stepBtnText}>+5%</Text>
+                          </TouchableOpacity>
                         </View>
                       </View>
+                    ))}
+                  </View>
 
-                      <View style={styles.pocketControls}>
-                        <TouchableOpacity
-                          style={styles.stepBtn}
-                          onPress={() => handleAdjustPocketPct(p.key, -0.05)}
-                        >
-                          <Text style={styles.stepBtnText}>-5%</Text>
-                        </TouchableOpacity>
-
-                        <Text style={styles.pctValueText}>
-                          {Math.round(p.targetPercentage * 100)}%
-                        </Text>
-
-                        <TouchableOpacity
-                          style={styles.stepBtn}
-                          onPress={() => handleAdjustPocketPct(p.key, 0.05)}
-                        >
-                          <Text style={styles.stepBtnText}>+5%</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ))}
+                  {totalPercentage !== 100 && (
+                    <TouchableOpacity style={styles.btnAutoBalance} onPress={handleAutoBalance}>
+                      <Text style={styles.btnAutoBalanceText}>
+                        ⚖️ Équilibrer automatiquement à 100%
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
-
-                {totalPercentage !== 100 && (
-                  <TouchableOpacity style={styles.btnAutoBalance} onPress={handleAutoBalance}>
-                    <Text style={styles.btnAutoBalanceText}>
-                      ⚖️ Équilibrer automatiquement à 100%
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+              ) : (
+                <View style={styles.freeModeHintBox}>
+                  <Text style={styles.freeModeHintText}>
+                    ✨ En mode <Text style={{ fontWeight: '800', color: '#FFFFFF' }}>Saisie libre</Text>, Budgéo affiche votre <Text style={{ fontWeight: '700', color: colors.accentCyan }}>Budget du Jour</Text> et vous notez librement chaque dépense (libellé + montant). Modifiable à tout moment !
+                  </Text>
+                </View>
+              )}
             </>
           )}
 
@@ -479,6 +530,56 @@ const styles = StyleSheet.create({
   currencyBtnTextActive: {
     color: colors.accentEmerald,
     fontWeight: '800'
+  },
+  modeChoiceRow: {
+    flexDirection: 'row',
+    gap: 8
+  },
+  modeChoiceCard: {
+    flex: 1,
+    padding: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    alignItems: 'center'
+  },
+  modeChoiceCardActive: {
+    borderColor: colors.accentCyan,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    borderWidth: 1.5
+  },
+  modeChoiceIcon: {
+    fontSize: 20,
+    marginBottom: 4
+  },
+  modeChoiceTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary
+  },
+  modeChoiceTitleActive: {
+    color: '#FFFFFF',
+    fontWeight: '800'
+  },
+  modeChoiceSub: {
+    fontSize: 9.5,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: 2
+  },
+  freeModeHintBox: {
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 16
+  },
+  freeModeHintText: {
+    fontSize: 11.5,
+    color: colors.textSecondary,
+    lineHeight: 16
   },
   pocketsSetupSection: {
     backgroundColor: 'rgba(0, 0, 0, 0.25)',

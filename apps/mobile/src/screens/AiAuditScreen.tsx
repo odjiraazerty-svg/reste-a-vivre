@@ -299,10 +299,21 @@ export const AiAuditScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
           </View>
         </View>
 
-        {/* Bouton Action Directe */}
-        <TouchableOpacity style={styles.btnApply} onPress={handleApply}>
-          <Text style={styles.btnApplyText}>
-            🚀 Injecter ces +{totalDailyGain.toLocaleString()} {currency}/jour dans mon RAV
+        {/* Bouton Action Directe (Fonctionnalité mise en veille) */}
+        <TouchableOpacity
+          style={[
+            styles.btnApply,
+            styles.btnApplyDisabled,
+            {
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#E2E8F0',
+              borderColor: themeColors.borderSubtle
+            }
+          ]}
+          disabled={true}
+          activeOpacity={1}
+        >
+          <Text style={[styles.btnApplyText, { color: themeColors.textMuted }]}>
+            ⏸️ Injecter ces +{totalDailyGain.toLocaleString()} {currency}/jour (Bientôt disponible)
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -586,6 +597,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 10,
     elevation: 4
+  },
+  btnApplyDisabled: {
+    borderWidth: 1,
+    shadowOpacity: 0,
+    elevation: 0,
+    opacity: 0.65
   },
   btnApplyText: {
     color: '#07090E',

@@ -1,24 +1,34 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { AiNudgeCard as AiNudgeCardType } from '@rav/engine';
+import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
 
 interface AiNudgeCardProps {
   nudge: AiNudgeCardType;
+  currency?: string;
 }
 
-export const AiNudgeCard: React.FC<AiNudgeCardProps> = ({ nudge }) => {
+export const AiNudgeCard: React.FC<AiNudgeCardProps> = ({ nudge, currency = '€' }) => {
+  const { colors: themeColors } = useTheme();
+  const formattedGain =
+    currency === 'FCFA'
+      ? Math.round(nudge.potentialDailyGain).toLocaleString('fr-FR')
+      : nudge.potentialDailyGain.toFixed(2);
+
   return (
     <View style={styles.card}>
       <View style={styles.iconBox}>
         <Text style={styles.icon}>💡</Text>
       </View>
       <View style={styles.content}>
-        <Text style={styles.title}>{nudge.title}</Text>
-        <Text style={styles.message}>{nudge.message}</Text>
+        <Text style={[styles.title, { color: themeColors.accentViolet }]}>{nudge.title}</Text>
+        <Text style={[styles.message, { color: themeColors.textSecondary }]}>{nudge.message}</Text>
         {nudge.potentialDailyGain > 0 && (
           <View style={styles.gainBadge}>
-            <Text style={styles.gainText}>+{nudge.potentialDailyGain.toFixed(2)} €/jour</Text>
+            <Text style={[styles.gainText, { color: themeColors.accentAmber }]}>
+              +{formattedGain} {currency} d'épargne potentielle
+            </Text>
           </View>
         )}
       </View>

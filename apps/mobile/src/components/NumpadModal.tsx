@@ -3,23 +3,32 @@ import {
   Modal,
   View,
   Text,
+  TextInput,
   TouchableOpacity,
+  ScrollView,
   StyleSheet,
-  SafeAreaView
+  SafeAreaView,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { DynamicPocketDefinition, PocketConfig } from '@rav/engine';
+import { TrackingMode } from '../services/storage';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
 
 interface NumpadModalProps {
   visible: boolean;
   onClose: () => void;
-  onValidate: (pocketKey: any, amount: number, pocketName?: string) => void;
+  onValidate: (pocketKey: any, amount: number, label?: string) => void;
   pockets?: (DynamicPocketDefinition | PocketConfig)[];
   currency?: string;
   initialPocket?: any;
+  trackingMode?: TrackingMode;
+  recentLabels?: string[];
 }
+
+const DEFAULT_FREE_SUGGESTIONS = ['Repas', 'Transport', 'Courses', 'Pour enfants', 'Pharmacie', 'Café', 'Téléphone'];
 
 export const NumpadModal: React.FC<NumpadModalProps> = ({
   visible,
@@ -27,16 +36,20 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
   onValidate,
   pockets,
   currency = '€',
-  initialPocket = null
+  initialPocket = null,
+  trackingMode = 'POCKETS',
+  recentLabels = []
 }) => {
   const { colors: themeColors, isDark } = useTheme();
   const [buffer, setBuffer] = useState('0');
+  const [customLabel, setCustomLabel] = useState('');
   const [targetPocket, setTargetPocket] = useState<any>(null);
 
   useEffect(() => {
     setTargetPocket(initialPocket || null);
     if (visible) {
       setBuffer('0');
+      setCustomLabel('');
     }
   }, [initialPocket, visible]);
 
@@ -48,17 +61,26 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
   ];
 
   const activePockets = (pockets && pockets.length > 0) ? pockets : defaultPockets;
+  const isFreeMode = trackingMode === 'FREE' && !targetPocket;
+
+  const quickChips = currency === 'FCFA'
+    ? ['500', '1000', '2000', '5000']
+    : ['2', '8.50', '15', '30'];
+
+  const labelSuggestions = Array.from(
+    new Set([...recentLabels.filter(Boolean), ...DEFAULT_FREE_SUGGESTIONS])
+  ).slice(0, 10);
 
   const handleKeyPress = (char: string) => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) { }
+    } catch (e) {}
 
     if (buffer === '0' && char !== '.') {
       setBuffer(char);
     } else {
       if (char === '.' && buffer.includes('.')) return;
-      if (buffer.length < 7) {
+      if (buffer.length < 9) {
         setBuffer(buffer + char);
       }
     }
@@ -67,7 +89,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
   const handleBackspace = () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) { }
+    } catch (e) {}
 
     if (buffer.length > 1) {
       setBuffer(buffer.slice(0, -1));
@@ -79,7 +101,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
   const handleQuickChip = (amount: string) => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch (e) { }
+    } catch (e) {}
     setBuffer(amount);
   };
 
@@ -88,125 +110,246 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
     if (!isNaN(num) && num > 0) {
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch (e) { }
+      } catch (e) {}
       const pKey = pocket.id || pocket.key;
-      const pName = pocket.name || 'Dépense';
-      onValidate(pKey, num, pName);
+      const finalLabel = customLabel.trim() || pocket.name || 'Dépense';
+      onValidate(pKey, num, finalLabel);
       setBuffer('0');
+      setCustomLabel('');
       onClose();
     }
   };
 
+  const handleFreeSubmit = () => {
+    const num = parseFloat(buffer);
+    if (!isNaN(num) && num > 0) {
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (e) {}
+      const finalLabel = customLabel.trim() || 'Dépense libre';
+      onValidate('FREE', num, finalLabel);
+      setBuffer('0');
+      setCustomLabel('');
+      onClose();
+    }
+  };
+
+  const numericAmount = parseFloat(buffer) || 0;
+
   return (
     <Modal visible={visible} animationType="slide" transparent>
-      <SafeAreaView style={[styles.overlay, { backgroundColor: isDark ? 'rgba(7, 9, 14, 0.96)' : 'rgba(15, 23, 42, 0.65)' }]}>
-        <View style={[styles.modalContent, { backgroundColor: themeColors.bgSurface, borderColor: themeColors.borderSubtle }]}>
-          {/* En-tête */}
-          <View style={styles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: themeColors.textPrimary }]}>
-                {targetPocket ? `⚡ Dépense • ${targetPocket.icon} ${targetPocket.name}` : '⚡ Saisie Express « 2-Taps »'}
+      <KeyboardAvoidingView
+        style={[styles.overlay, { backgroundColor: isDark ? 'rgba(7, 9, 14, 0.94)' : 'rgba(15, 23, 42, 0.65)' }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <SafeAreaView style={{ width: '100%' }}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.modalContent,
+              { backgroundColor: themeColors.bgSurface, borderColor: themeColors.borderSubtle }
+            ]}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* En-tête */}
+            <View style={styles.header}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.title, { color: themeColors.textPrimary }]}>
+                  {targetPocket
+                    ? `💸 Dépense • ${targetPocket.icon} ${targetPocket.name}`
+                    : isFreeMode
+                      ? '💸 Nouvelle Dépense'
+                      : '💸 Saisir une dépense'}
+                </Text>
+                {targetPocket ? (
+                  <Text style={[styles.subtitleTarget, { color: themeColors.accentCyan }]}>
+                    Poche sélectionnée au toucher
+                  </Text>
+                ) : isFreeMode ? (
+                  <Text style={[styles.subtitleTarget, { color: themeColors.accentCyan }]}>
+                    Déduite directement de votre budget du jour
+                  </Text>
+                ) : null}
+              </View>
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+                <Text style={[styles.closeText, { color: themeColors.textMuted }]}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Montant saisi en gros */}
+            <View style={[styles.amountBox, { backgroundColor: isDark ? 'rgba(0, 0, 0, 0.3)' : '#F8FAFC', borderColor: themeColors.borderSubtle }]}>
+              <Text style={[styles.amountVisual, { color: themeColors.textPrimary }]}>
+                {buffer} <Text style={[styles.currVisual, { color: themeColors.accentCyan }]}>{currency}</Text>
               </Text>
-              {targetPocket ? (
-                <Text style={styles.subtitleTarget}>Poche sélectionnée au toucher</Text>
+              <Text style={[styles.hint, { color: themeColors.textMuted }]}>
+                {isFreeMode
+                  ? '1. Tapez le montant • 2. Indiquez le libellé • 3. Validez'
+                  : targetPocket
+                    ? 'Tapez le montant puis validez ci-dessous'
+                    : '1. Tapez le montant • 2. Touchez une poche ci-dessous'}
+              </Text>
+            </View>
+
+            {/* Champ Libellé (principal en mode Libre, optionnel en mode Poches) */}
+            <View style={styles.labelSection}>
+              <TextInput
+                style={[
+                  styles.labelInput,
+                  {
+                    backgroundColor: themeColors.bgInput,
+                    borderColor: isFreeMode ? themeColors.accentCyan : themeColors.borderSubtle,
+                    color: themeColors.textPrimary
+                  }
+                ]}
+                value={customLabel}
+                onChangeText={setCustomLabel}
+                placeholder={
+                  isFreeMode
+                    ? 'Libellé : ex. Pharmacie, Taxi, Déjeuner, Coiffeur...'
+                    : 'Libellé (optionnel) : ex. Boulangerie, Carburant...'
+                }
+                placeholderTextColor={themeColors.textMuted}
+              />
+
+              {isFreeMode ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.suggestionsScroll}>
+                  {labelSuggestions.map(s => {
+                    const active = customLabel.trim().toLowerCase() === s.toLowerCase();
+                    return (
+                      <TouchableOpacity
+                        key={s}
+                        style={[
+                          styles.suggestionPill,
+                          {
+                            backgroundColor: active
+                              ? themeColors.accentEmerald
+                              : isDark
+                                ? 'rgba(255,255,255,0.06)'
+                                : '#EBF1FB',
+                            borderColor: active ? themeColors.accentEmerald : themeColors.borderSubtle
+                          }
+                        ]}
+                        onPress={() => setCustomLabel(s)}
+                      >
+                        <Text style={[styles.suggestionText, { color: active ? '#FFFFFF' : themeColors.textSecondary }]}>
+                          {s}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
               ) : null}
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={[styles.closeText, { color: themeColors.textMuted }]}>✕</Text>
-            </TouchableOpacity>
-          </View>
 
-          {/* Montant saisi en gros */}
-          <View style={[styles.amountBox, { backgroundColor: isDark ? 'rgba(0, 0, 0, 0.3)' : '#F8FAFC', borderColor: themeColors.borderSubtle }]}>
-            <Text style={[styles.amountVisual, { color: themeColors.textPrimary }]}>{buffer} <Text style={[styles.currVisual, { color: themeColors.accentEmerald }]}>{currency}</Text></Text>
-            <Text style={[styles.hint, { color: themeColors.textMuted }]}>
-              {targetPocket
-                ? 'Tapez le montant puis validez ci-dessous'
-                : '1. Tapez le montant • 2. Touchez une poche ci-dessous'}
-            </Text>
-          </View>
-
-          {/* Puces rapides */}
-          <View style={styles.chipsRow}>
-            {['1.50', '8.50', '15.00', '30.00'].map((amt) => (
-              <TouchableOpacity
-                key={amt}
-                style={[styles.chip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F1F5F9', borderColor: themeColors.borderSubtle }]}
-                onPress={() => handleQuickChip(amt)}
-              >
-                <Text style={[styles.chipText, { color: themeColors.textPrimary }]}>+{amt}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Pavé Numérique */}
-          <View style={styles.numpad}>
-            {[['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '⌫']].map((row, rIdx) => (
-              <View key={rIdx} style={styles.numpadRow}>
-                {row.map((btn) => (
-                  <TouchableOpacity
-                    key={btn}
-                    style={[styles.keyBtn, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC', borderColor: themeColors.borderSubtle }]}
-                    onPress={() => (btn === '⌫' ? handleBackspace() : handleKeyPress(btn))}
-                  >
-                    <Text style={[styles.keyText, { color: themeColors.textPrimary }]}>{btn}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            ))}
-          </View>
-
-          {/* Bouton de validation directe si poche pré-sélectionnée */}
-          {targetPocket ? (
-            <TouchableOpacity
-              style={[
-                styles.btnDirectValidate,
-                { backgroundColor: targetPocket.colorHex || colors.accentEmerald },
-                parseFloat(buffer) <= 0 && styles.btnDirectValidateDisabled
-              ]}
-              onPress={() => handlePocketSubmit(targetPocket)}
-              disabled={parseFloat(buffer) <= 0}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.btnDirectValidateText}>
-                ✅ Valider dans {targetPocket.icon} {targetPocket.name}
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-
-          {/* Poches Directes Dynamiques (pour choisir ou changer) */}
-          <Text style={styles.secondTapTitle}>
-            {targetPocket ? 'OU CHANGER DE POCHE :' : '👉 2ÈME TAP : VALIDER DIRECTEMENT DANS :'}
-          </Text>
-          <View style={styles.pocketValidationGrid}>
-            {activePockets.map((p) => {
-              const borderCol = p.colorHex || colors.accentEmerald;
-              const shortName = p.name.split('&')[0].trim();
-              const isSelected = targetPocket && (targetPocket.id === p.id || targetPocket.name === p.name);
-
-              return (
+            {/* Puces rapides de montant */}
+            <View style={styles.chipsRow}>
+              {quickChips.map((amt) => (
                 <TouchableOpacity
-                  key={p.id || p.name}
-                  style={[
-                    styles.pocketBtn,
-                    { borderColor: borderCol },
-                    isSelected && {
-                      backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                      borderWidth: 2
-                    }
-                  ]}
-                  onPress={() => handlePocketSubmit(p)}
+                  key={amt}
+                  style={[styles.chip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F1F5F9', borderColor: themeColors.borderSubtle }]}
+                  onPress={() => handleQuickChip(amt)}
                 >
-                  <Text style={styles.pIcon}>{p.icon}</Text>
-                  <Text style={[styles.pLabel, isSelected && { fontWeight: '800', color: colors.textPrimary }]} numberOfLines={1}>
-                    {shortName}
-                  </Text>
+                  <Text style={[styles.chipText, { color: themeColors.textPrimary }]}>{amt}</Text>
                 </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      </SafeAreaView>
+              ))}
+            </View>
+
+            {/* Pavé Numérique */}
+            <View style={styles.numpad}>
+              {[['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '⌫']].map((row, rIdx) => (
+                <View key={rIdx} style={styles.numpadRow}>
+                  {row.map((btn) => (
+                    <TouchableOpacity
+                      key={btn}
+                      style={[styles.keyBtn, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC', borderColor: themeColors.borderSubtle }]}
+                      onPress={() => (btn === '⌫' ? handleBackspace() : handleKeyPress(btn))}
+                    >
+                      <Text style={[styles.keyText, { color: themeColors.textPrimary }]}>{btn}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ))}
+            </View>
+
+            {/* Validation Mode Libre */}
+            {isFreeMode ? (
+              <TouchableOpacity
+                style={[
+                  styles.btnDirectValidate,
+                  { backgroundColor: themeColors.accentEmerald },
+                  numericAmount <= 0 && styles.btnDirectValidateDisabled
+                ]}
+                onPress={handleFreeSubmit}
+                disabled={numericAmount <= 0}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.btnDirectValidateText}>
+                  ✅ Enregistrer {numericAmount > 0 ? `${buffer} ${currency}` : 'la dépense'}
+                  {customLabel.trim() ? ` • ${customLabel.trim()}` : ''}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                {/* Bouton de validation directe si poche pré-sélectionnée */}
+                {targetPocket ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.btnDirectValidate,
+                      { backgroundColor: targetPocket.colorHex || themeColors.accentEmerald },
+                      numericAmount <= 0 && styles.btnDirectValidateDisabled
+                    ]}
+                    onPress={() => handlePocketSubmit(targetPocket)}
+                    disabled={numericAmount <= 0}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.btnDirectValidateText}>
+                      ✅ Valider dans {targetPocket.icon} {targetPocket.name}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {/* Poches Directes Dynamiques */}
+                <Text style={[styles.secondTapTitle, { color: themeColors.textMuted }]}>
+                  {targetPocket ? 'OU CHANGER DE POCHE :' : '👉 2ÈME TAP : VALIDER DIRECTEMENT DANS :'}
+                </Text>
+                <View style={styles.pocketValidationGrid}>
+                  {activePockets.map((p) => {
+                    const borderCol = p.colorHex || themeColors.accentEmerald;
+                    const shortName = p.name.split('&')[0].trim();
+                    const isSelected = targetPocket && (targetPocket.id === p.id || targetPocket.name === p.name);
+
+                    return (
+                      <TouchableOpacity
+                        key={p.id || p.name}
+                        style={[
+                          styles.pocketBtn,
+                          { borderColor: borderCol, backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC' },
+                          isSelected && {
+                            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#EBF1FB',
+                            borderWidth: 2
+                          }
+                        ]}
+                        onPress={() => handlePocketSubmit(p)}
+                      >
+                        <Text style={styles.pIcon}>{p.icon}</Text>
+                        <Text
+                          style={[
+                            styles.pLabel,
+                            { color: isSelected ? themeColors.textPrimary : themeColors.textSecondary },
+                            isSelected && { fontWeight: '800' }
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {shortName}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -214,31 +357,26 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(7, 9, 14, 0.96)',
     justifyContent: 'flex-end'
   },
   modalContent: {
-    padding: 20,
-    backgroundColor: colors.bgSurface,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle
+    padding: 18,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10
+    marginBottom: 8
   },
   title: {
     fontSize: 16,
-    fontWeight: '800',
-    color: colors.textPrimary
+    fontWeight: '800'
   },
   subtitleTarget: {
     fontSize: 11,
-    color: colors.accentEmerald,
     fontWeight: '600',
     marginTop: 2
   },
@@ -246,100 +384,109 @@ const styles = StyleSheet.create({
     padding: 6
   },
   closeText: {
-    color: colors.textMuted,
     fontSize: 16,
     fontWeight: 'bold'
   },
   amountBox: {
     alignItems: 'center',
-    marginVertical: 6,
-    backgroundColor: colors.bgInput,
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle
+    marginVertical: 4,
+    padding: 10,
+    borderRadius: 16,
+    borderWidth: 1
   },
   amountVisual: {
-    fontSize: 32,
-    fontWeight: '900',
-    color: colors.textPrimary
+    fontSize: 30,
+    fontWeight: '900'
   },
   currVisual: {
-    fontSize: 18,
-    color: colors.accentEmerald,
+    fontSize: 17,
     fontWeight: '700'
   },
   hint: {
+    fontSize: 10.5,
+    marginTop: 3,
+    textAlign: 'center'
+  },
+  labelSection: {
+    marginVertical: 8
+  },
+  labelInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13.5,
+    fontWeight: '600'
+  },
+  suggestionsScroll: {
+    marginTop: 7
+  },
+  suggestionPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+    marginRight: 6
+  },
+  suggestionText: {
     fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 4
+    fontWeight: '700'
   },
   chipsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 10
+    marginBottom: 8
   },
   chip: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    paddingVertical: 7,
+    paddingVertical: 6,
     marginHorizontal: 3,
     borderRadius: 10,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderSubtle
+    borderWidth: 1
   },
   chipText: {
-    color: colors.textSecondary,
     fontSize: 12,
     fontWeight: '700'
   },
   numpad: {
-    marginBottom: 10
+    marginBottom: 8
   },
   numpadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 6
+    marginBottom: 5
   },
   keyBtn: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     marginHorizontal: 4,
-    paddingVertical: 10,
+    paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)'
+    borderWidth: 1
   },
   keyText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textPrimary
+    fontSize: 17,
+    fontWeight: '700'
   },
   btnDirectValidate: {
-    paddingVertical: 12,
+    paddingVertical: 13,
     borderRadius: 14,
     alignItems: 'center',
-    marginBottom: 12,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4
+    marginBottom: 10
   },
   btnDirectValidateDisabled: {
-    opacity: 0.5
+    opacity: 0.45
   },
   btnDirectValidateText: {
-    color: '#07090E',
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800'
   },
   secondTapTitle: {
     fontSize: 10,
     fontWeight: '800',
-    color: colors.textMuted,
     letterSpacing: 0.5,
     marginBottom: 6
   },
@@ -350,7 +497,6 @@ const styles = StyleSheet.create({
   },
   pocketBtn: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1.5,
     borderRadius: 12,
     paddingVertical: 8,
@@ -363,7 +509,17 @@ const styles = StyleSheet.create({
   },
   pLabel: {
     fontSize: 10,
-    fontWeight: '700',
-    color: colors.textSecondary
+    fontWeight: '700'
+  },
+  btnFreeFallback: {
+    marginTop: 8,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center'
+  },
+  btnFreeFallbackText: {
+    fontSize: 11.5,
+    fontWeight: '700'
   }
 });

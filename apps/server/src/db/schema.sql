@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(255) NOT NULL,
     currency VARCHAR(10) DEFAULT 'EUR',
     weekend_strategy VARCHAR(30) DEFAULT 'DYNAMIC_WEIGHT', -- DYNAMIC_WEIGHT, WEEKEND_PACK, ROLLOVER
+    pay_frequency VARCHAR(20) DEFAULT 'MONTHLY', -- DAILY, WEEKLY, BIWEEKLY, SEMI_MONTHLY, MONTHLY
+    pay_day_of_month INT DEFAULT 28,
+    pay_day_of_week INT DEFAULT 5, -- 0=Dim..6=Sam (5=Vendredi)
+    pay_anchor_date DATE,
+    working_days_per_month INT DEFAULT 26,
+    enable_daily_rollover BOOLEAN DEFAULT TRUE,
+    tracking_mode VARCHAR(20) DEFAULT 'POCKETS', -- POCKETS, FREE
     safety_cushion_pct NUMERIC(4, 2) DEFAULT 0.10,
     subscription_tier VARCHAR(20) DEFAULT 'FREE', -- FREE, PREMIUM_B2C, B2B_CORPORATE
     created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -29,6 +36,7 @@ CREATE TABLE IF NOT EXISTS cycles (
     sanctuary_savings NUMERIC(12, 2) DEFAULT 0.00,
     total_fixed_charges NUMERIC(12, 2) DEFAULT 0.00,
     initial_rav_m NUMERIC(12, 2) NOT NULL,
+    pay_frequency VARCHAR(20) DEFAULT 'MONTHLY',
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -88,7 +96,7 @@ CREATE TABLE IF NOT EXISTS expenses (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     cycle_id UUID NOT NULL REFERENCES cycles(id) ON DELETE CASCADE,
-    pocket_id UUID NOT NULL REFERENCES pockets(id) ON DELETE RESTRICT,
+    pocket_id UUID REFERENCES pockets(id) ON DELETE RESTRICT,
     amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
     expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
     label VARCHAR(255) DEFAULT '',
@@ -110,7 +118,34 @@ CREATE TABLE IF NOT EXISTS ai_nudges (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- 7. Table des Encaissements Journaliers Multiples (Mode Payé par Jour - 100% Argent Réel)
+CREATE TABLE IF NOT EXISTS daily_incomes (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    income_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+    note VARCHAR(255) DEFAULT '',
+    client_sync_id UUID UNIQUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Migrations idempotentes pour bases existantes
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_frequency VARCHAR(20) DEFAULT 'MONTHLY';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_day_of_month INT DEFAULT 28;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_day_of_week INT DEFAULT 5;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_anchor_date DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS working_days_per_month INT DEFAULT 26;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS enable_daily_rollover BOOLEAN DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tracking_mode VARCHAR(20) DEFAULT 'POCKETS';
+ALTER TABLE cycles ADD COLUMN IF NOT EXISTS pay_frequency VARCHAR(20) DEFAULT 'MONTHLY';
+ALTER TABLE expenses ALTER COLUMN pocket_id DROP NOT NULL;
+ALTER TABLE daily_incomes DROP CONSTRAINT IF EXISTS daily_incomes_user_id_income_date_key;
+ALTER TABLE daily_incomes ADD COLUMN IF NOT EXISTS client_sync_id UUID UNIQUE;
+ALTER TABLE daily_incomes ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+
 -- Index pour requêtes en temps réel haute performance
+CREATE INDEX IF NOT EXISTS idx_daily_incomes_user_date ON daily_incomes(user_id, income_date);
 CREATE INDEX IF NOT EXISTS idx_pockets_user_active ON pockets(user_id) WHERE is_archived = FALSE;
 CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, expense_date);
 CREATE INDEX IF NOT EXISTS idx_expenses_pocket ON expenses(pocket_id, expense_date);

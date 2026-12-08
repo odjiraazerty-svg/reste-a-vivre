@@ -60,6 +60,78 @@ async function runTestSuite() {
   const totalDistributed = distributed.reduce((sum, p) => sum + p.allocatedAmount, 0);
   assert('Distribution des 4 poches égale à 100% de la somme allouée (100€)', Math.abs(totalDistributed - 100) < 0.01, `Total: ${totalDistributed}`);
 
+  // Test 1.5: Fréquences de paie (Jour / Semaine / Quinzaine / Mois) + Provision & Rollover
+  const weeklyMetrics = RavFormulas.computeCycleMetricsForSchedule(
+    { payFrequency: 'WEEKLY', payDayOfWeek: 5 },
+    new Date(2026, 11, 7) // Lundi 7 déc 2026
+  );
+  assert('Cycle Hebdomadaire = 7 jours exacts', weeklyMetrics.totalDays === 7, `totalDays: ${weeklyMetrics.totalDays}`);
+
+  const biweeklyMetrics = RavFormulas.computeCycleMetricsForSchedule(
+    { payFrequency: 'BIWEEKLY', payAnchorDate: '2026-12-01' },
+    new Date(2026, 11, 7)
+  );
+  assert('Cycle Quinzaine (14j) = 14 jours exacts', biweeklyMetrics.totalDays === 14, `totalDays: ${biweeklyMetrics.totalDays}`);
+
+  const semiMonthlyMetrics = RavFormulas.computeCycleMetricsForSchedule(
+    { payFrequency: 'SEMI_MONTHLY' },
+    new Date(2026, 11, 7)
+  );
+  assert('Cycle Quinzaine fixe (1er-15) = 15 jours', semiMonthlyMetrics.totalDays === 15, `totalDays: ${semiMonthlyMetrics.totalDays}`);
+
+  const weeklyBudget = RavFormulas.calculateCycleBudget({
+    incomePerPay: 50000,
+    monthlyFixedCharges: 40000,
+    monthlySanctuarySavings: 20000,
+    payFrequency: 'WEEKLY'
+  });
+  assert(
+    'Provision Hebdo (÷4) : 50000 - (10000 + 5000) = 35000',
+    weeklyBudget.fixedChargesProvision === 10000 && weeklyBudget.cycleBudget === 35000,
+    JSON.stringify(weeklyBudget)
+  );
+
+  const dailyRolloverCalc = RavFormulas.calculateDailyModeBudget({
+    monthlyFixedCharges: 26000, // 1000/j sur 26j
+    monthlySanctuarySavings: 13000, // 500/j sur 26j
+    workingDaysPerMonth: 26,
+    enableRollover: true,
+    rolloverStartDate: '2026-12-06',
+    dailyIncomesByDate: {
+      '2026-12-06': 8000, // net = 8000 - 1500 = 6500
+      '2026-12-07': 6000  // net = 6000 - 1500 = 4500
+    },
+    expensesByDate: {
+      '2026-12-06': 4000  // surplus veille = +2500
+    },
+    referenceDate: new Date(2026, 11, 7)
+  });
+  assert(
+    'Mode Journalier (100% Réel) : Encaissements + Rollover automatique (+2500 -> 7000 dispo)',
+    dailyRolloverCalc.rolloverFromPreviousDays === 2500 && dailyRolloverCalc.totalAvailableToday === 7000,
+    JSON.stringify(dailyRolloverCalc)
+  );
+
+  const restDayCalc = RavFormulas.calculateDailyModeBudget({
+    monthlyFixedCharges: 26000,
+    monthlySanctuarySavings: 13000,
+    workingDaysPerMonth: 26,
+    enableRollover: true,
+    rolloverStartDate: '2026-12-06',
+    dailyIncomesByDate: {
+      '2026-12-06': 8000 // net = 6500, dépensé = 4000 -> report = 2500 ; le 07/12 = 0 (repos)
+    },
+    expensesByDate: {
+      '2026-12-06': 4000
+    },
+    referenceDate: new Date(2026, 11, 7)
+  });
+  assert(
+    'Mode Journalier (Jour de repos = 0 encaissé) : 0 prélevé et 2500 de report réel conservés',
+    restDayCalc.todayIncome === 0 && restDayCalc.fixedChargesProvisionToday === 0 && restDayCalc.totalAvailableToday === 2500,
+    JSON.stringify(restDayCalc)
+  );
+
   // ----------------------------------------------------
   // SECTION 2 : TESTS DE L'API REST FASTIFY & POSTGRESQL
   // ----------------------------------------------------
@@ -161,6 +233,109 @@ async function runTestSuite() {
   const nudgeData = await nudgeRes.json();
   const nudge = nudgeData.nudge;
   assert('Génération du conseil comportemental Nudge IA', nudgeRes.status === 200 && !!nudge?.title && !!nudge?.message, JSON.stringify(nudge));
+
+  // Test 2.9: Calibration Mode Journalier (100% Argent Réel) + encaissements multiples le même jour
+  const dailyCalibRes = await fetch(`${API_BASE}/api/v1/cycles/calibrate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      payFrequency: 'DAILY',
+      declaredNetIncome: 0,
+      totalFixedCharges: 26000,
+      sanctuarySavings: 13000,
+      workingDaysPerMonth: 26,
+      enableDailyRollover: true
+    })
+  });
+  const dailyCalibData = await dailyCalibRes.json();
+  assert(
+    'Calibration Mode Journalier 100% Argent Réel (Part loyer: 1000/j, Épargne: 500/j)',
+    dailyCalibRes.status === 200 && dailyCalibData.payFrequency === 'DAILY' && Number(dailyCalibData.fixedChargesProvision) === 1000,
+    JSON.stringify(dailyCalibData)
+  );
+
+  // Encaissement 1 : Tâche matin (3000)
+  const inc1Res = await fetch(`${API_BASE}/api/v1/cycles/daily-income`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      amount: 3000,
+      note: 'Tâche 1 - Livraison',
+      clientSyncId: randomUUID()
+    })
+  });
+  const inc1Data = await inc1Res.json();
+  // Encaissement 2 : Tâche après-midi (4500) -> cumul = 7500 le même jour !
+  const inc2Res = await fetch(`${API_BASE}/api/v1/cycles/daily-income`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      amount: 4500,
+      note: 'Tâche 2 - Prestation',
+      clientSyncId: randomUUID()
+    })
+  });
+  const inc2Data = await inc2Res.json();
+  assert(
+    'Encaissements multiples le même jour (3000 + 4500)',
+    inc1Res.status === 200 && inc2Res.status === 200 && inc1Data.success && inc2Data.success,
+    JSON.stringify({ inc1Data, inc2Data })
+  );
+
+  const dailyCycleRes = await fetch(`${API_BASE}/api/v1/cycles/current`, {
+    headers: { 'Authorization': `Bearer ${token}` }
+  });
+  const dailyCycleData = await dailyCycleRes.json();
+  assert(
+    'Cumul journalier réel (3000 + 4500 = 7500 - 1500 prélevé 1×/j = 6000 dispo)',
+    dailyCycleRes.status === 200 && dailyCycleData.cycle?.payFrequency === 'DAILY' && Number(dailyCycleData.dailyRav) === 6000 && dailyCycleData.dailyIncomes?.length === 2,
+    JSON.stringify({ dailyRav: dailyCycleData.dailyRav, count: dailyCycleData.dailyIncomes?.length })
+  );
+
+  // Test 2.10: Mode Saisie Libre (changement de mode + dépense libre sans poche)
+  const modeRes = await fetch(`${API_BASE}/api/v1/auth/tracking-mode`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ trackingMode: 'FREE' })
+  });
+  const modeData = await modeRes.json();
+  assert(
+    'Basculement en mode Saisie Libre (trackingMode = FREE)',
+    modeRes.status === 200 && modeData.trackingMode === 'FREE',
+    JSON.stringify(modeData)
+  );
+
+  const freeExpRes = await fetch(`${API_BASE}/api/v1/expenses`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      pocketKey: 'FREE',
+      amount: 1200,
+      label: 'Pharmacie',
+      clientSyncId: randomUUID()
+    })
+  });
+  const freeExpData = await freeExpRes.json();
+  assert(
+    'Enregistrement d\'une dépense libre sans poche (Pharmacie: 1200)',
+    freeExpRes.status === 200 && freeExpData.expense?.pocket_id === null && freeExpData.expense?.label === 'Pharmacie',
+    JSON.stringify(freeExpData)
+  );
 
   // ----------------------------------------------------
   // SYNTHÈSE

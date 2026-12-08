@@ -48,23 +48,27 @@ export class ApiService {
     this.token = data.token;
     await StorageService.setAuthToken(data.token);
     await StorageService.setCurrentUser(data.user);
+    if (data.user?.trackingMode === 'FREE' || data.user?.trackingMode === 'POCKETS') {
+      await StorageService.setTrackingMode(data.user.trackingMode);
+    }
 
     return data;
   }
 
   /**
-   * Création de compte (par Pseudo ou Email + Poches Initiales)
+   * Création de compte (par Pseudo ou Email + Mode Poches/Libre)
    */
   public static async register(
     identifier: string,
     password: string,
     currency: string = 'EUR',
-    initialPockets?: any[]
+    initialPockets?: any[],
+    trackingMode: 'POCKETS' | 'FREE' = 'POCKETS'
   ): Promise<AuthResponse> {
     const response = await fetch(`${API_BASE_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password, currency, initialPockets })
+      body: JSON.stringify({ identifier, password, currency, initialPockets, trackingMode })
     });
 
     const data = await response.json();
@@ -74,9 +78,32 @@ export class ApiService {
 
     this.token = data.token;
     await StorageService.setAuthToken(data.token);
-    await StorageService.setCurrentUser(data.user);
+    await StorageService.setCurrentUser({ ...data.user, trackingMode });
+    await StorageService.setTrackingMode(trackingMode);
 
     return data;
+  }
+
+  /**
+   * Met à jour le mode de suivi des dépenses (POCKETS ou FREE) côté serveur
+   */
+  public static async updateTrackingMode(trackingMode: 'POCKETS' | 'FREE'): Promise<boolean> {
+    const token = await this.getAuthToken();
+    if (!token) return false;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/tracking-mode`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ trackingMode })
+      });
+      return response.ok;
+    } catch (err) {
+      return false;
+    }
   }
 
   /**
@@ -210,13 +237,173 @@ export class ApiService {
   }
 
   /**
-   * Calibre le cycle de Reste À Vivre (revenus, charges fixes, épargne, jour de paie)
+   * Récupère le cycle actif (calibration budget) depuis la base distante PostgreSQL
+   */
+  public static async fetchCurrentCycle(): Promise<any | null> {
+    const token = await this.getAuthToken();
+    if (!token) return null;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/cycles/current`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (response.ok) {
+        return await response.json();
+      }
+    } catch (err: any) {
+      console.warn('[API Cycle] Impossible de charger le cycle distant:', err.message);
+    }
+    return null;
+  }
+
+  /**
+   * Récupère les dépenses enregistrées sur la base distante PostgreSQL
+   */
+  public static async fetchExpensesFromPostgres(): Promise<any[]> {
+    const token = await this.getAuthToken();
+    if (!token) return [];
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/expenses`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        return Array.isArray(data.expenses) ? data.expenses : [];
+      }
+    } catch (err: any) {
+      console.warn('[API Expenses] Impossible de charger les dépenses distantes:', err.message);
+    }
+    return [];
+  }
+
+  /**
+   * Synchronisation bidirectionnelle complète avec la base distante :
+   * 1. Envoie les dépenses locales en attente
+   * 2. Hydrate la calibration du cycle actif
+   * 3. Hydrate les poches et les dépenses distantes
+   */
+  public static async hydrateFromRemote(): Promise<{
+    synced: number;
+    cycleLoaded: boolean;
+    expensesCount: number;
+    error?: string;
+  }> {
+    try {
+      const syncResult = await this.syncPendingExpenses();
+      const user = await StorageService.getCurrentUser();
+
+      const [cycleData, remoteExpenses, remotePockets] = await Promise.all([
+        this.fetchCurrentCycle(),
+        this.fetchExpensesFromPostgres(),
+        this.fetchPocketsFromPostgres()
+      ]);
+
+      let cycleLoaded = false;
+      if (cycleData && cycleData.cycle) {
+        const c = cycleData.cycle;
+        const startDateStr = c.startDate ? String(c.startDate).split('T')[0] : '';
+        const inferredPayDay =
+          c.payDayOfMonth ||
+          (startDateStr ? parseInt(startDateStr.split('-')[2], 10) : 28) ||
+          28;
+
+        const existingCalib = await StorageService.getProfileCalibration();
+        const strategy =
+          (cycleData.weekendStrategy as 'DYNAMIC_WEIGHT' | 'WEEKEND_PACK' | 'ROLLOVER') ||
+          (user?.weekendStrategy as 'DYNAMIC_WEIGHT' | 'WEEKEND_PACK' | 'ROLLOVER') ||
+          existingCalib?.weekendStrategy ||
+          'DYNAMIC_WEIGHT';
+
+        const payFrequency =
+          c.payFrequency ||
+          existingCalib?.payFrequency ||
+          'MONTHLY';
+
+        await StorageService.saveProfileCalibration({
+          netIncome: Number(c.declaredNetIncome) || 0,
+          fixedChargesTotal: Number(c.totalFixedCharges) || 0,
+          sanctuarySavings: Number(c.sanctuarySavings) || 0,
+          payFrequency,
+          payDayOfMonth: inferredPayDay,
+          payDayOfWeek: c.payDayOfWeek ?? existingCalib?.payDayOfWeek ?? 5,
+          payAnchorDate: c.payAnchorDate || existingCalib?.payAnchorDate || startDateStr || undefined,
+          workingDaysPerMonth: c.workingDaysPerMonth || existingCalib?.workingDaysPerMonth || 26,
+          enableDailyRollover: c.enableDailyRollover !== undefined
+            ? Boolean(c.enableDailyRollover)
+            : (existingCalib?.enableDailyRollover ?? true),
+          fixedChargesProvision: c.fixedChargesProvision !== undefined
+            ? Number(c.fixedChargesProvision)
+            : existingCalib?.fixedChargesProvision,
+          savingsProvision: c.savingsProvision !== undefined
+            ? Number(c.savingsProvision)
+            : existingCalib?.savingsProvision,
+          weekendStrategy: strategy,
+          dailyRav: Number(cycleData.dailyRav) || 0,
+          monthlyRav: Number(c.initialRavM) || 0,
+          updatedAt: new Date().toISOString()
+        });
+        cycleLoaded = true;
+
+        if (Array.isArray(cycleData.dailyIncomes) && cycleData.dailyIncomes.length > 0) {
+          await StorageService.mergeRemoteDailyIncomes(cycleData.dailyIncomes);
+        }
+
+        if (cycleData.trackingMode === 'FREE' || cycleData.trackingMode === 'POCKETS') {
+          await StorageService.setTrackingMode(cycleData.trackingMode);
+        }
+      }
+
+      if (remotePockets.length > 0) {
+        await StorageService.saveLocalPockets(remotePockets);
+      }
+
+      if (remoteExpenses.length > 0) {
+        const normalized = remoteExpenses.map((e: any) => ({
+          id: e.id,
+          userId: user?.id || '',
+          pocketKey: e.pocketId || (e.pocketName === 'Libre' ? 'FREE' : e.pocketName) || 'FREE',
+          cycleId: e.cycleId || cycleData?.cycle?.id || '',
+          amount: Number(e.amount) || 0,
+          date: e.expenseDate ? String(e.expenseDate).split('T')[0] : new Date().toISOString().split('T')[0],
+          label: e.label || e.pocketName || 'Dépense',
+          clientSyncId: e.clientSyncId || e.id,
+          createdAt: e.createdAt ? new Date(e.createdAt) : new Date()
+        }));
+        await StorageService.mergeRemoteExpenses(normalized);
+      }
+
+      return {
+        synced: syncResult.synced,
+        cycleLoaded,
+        expensesCount: remoteExpenses.length,
+        error: syncResult.error
+      };
+    } catch (err: any) {
+      return {
+        synced: 0,
+        cycleLoaded: false,
+        expensesCount: 0,
+        error: err.message || 'Serveur inaccessible'
+      };
+    }
+  }
+
+  /**
+   * Calibre le cycle de Reste À Vivre (revenus, charges fixes, épargne, fréquence de paie)
    */
   public static async calibrateCycle(params: {
     declaredNetIncome: number;
     totalFixedCharges: number;
     sanctuarySavings: number;
+    payFrequency?: 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'SEMI_MONTHLY' | 'MONTHLY';
     payDayOfMonth?: number;
+    payDayOfWeek?: number;
+    payAnchorDate?: string;
+    workingDaysPerMonth?: number;
+    enableDailyRollover?: boolean;
     weekendStrategy?: string;
   }): Promise<{ success: boolean; data?: any; error?: string }> {
     const token = await this.getAuthToken();
@@ -239,6 +426,56 @@ export class ApiService {
       return { success: true, data };
     } catch (err: any) {
       return { success: false, error: err.message || 'Serveur injoignable' };
+    }
+  }
+
+  /**
+   * Ajoute un encaissement / gain journalier (plusieurs tâches possibles le même jour)
+   */
+  public static async saveDailyIncome(params: {
+    amount: number;
+    incomeDate?: string;
+    note?: string;
+    clientSyncId?: string;
+  }): Promise<{ success: boolean; error?: string }> {
+    const token = await this.getAuthToken();
+    if (!token) return { success: false, error: 'Non authentifié' };
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/cycles/daily-income`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(params)
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        return { success: false, error: data.error || 'Erreur sauvegarde encaissement' };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Serveur injoignable' };
+    }
+  }
+
+  /**
+   * Supprime un encaissement journalier côté serveur
+   */
+  public static async deleteDailyIncome(id: string): Promise<boolean> {
+    const token = await this.getAuthToken();
+    if (!token) return false;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/cycles/daily-income/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      return response.ok;
+    } catch (err) {
+      return false;
     }
   }
 

@@ -13,7 +13,7 @@ import {
   Platform
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { StorageService } from '../services/storage';
+import { StorageService, TrackingMode } from '../services/storage';
 import { ApiService } from '../services/api';
 import { ExpenseRecord, DynamicPocketDefinition } from '@rav/engine';
 import { useTheme } from '../theme/ThemeContext';
@@ -23,6 +23,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
   const { colors: themeColors, isDark } = useTheme();
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [userPockets, setUserPockets] = useState<DynamicPocketDefinition[]>([]);
+  const [trackingMode, setTrackingMode] = useState<TrackingMode>('POCKETS');
   const [selectedFilter, setSelectedFilter] = useState<string>('ALL');
   const [currency, setCurrency] = useState<string>('€');
 
@@ -42,10 +43,14 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
   };
 
   const loadData = async () => {
-    const list = await StorageService.getLocalExpenses();
+    const [list, pockets, mode] = await Promise.all([
+      StorageService.getLocalExpenses(),
+      StorageService.getLocalPockets(),
+      StorageService.getTrackingMode()
+    ]);
     setExpenses(list);
+    setTrackingMode(mode);
 
-    const pockets = await StorageService.getLocalPockets();
     if (pockets && pockets.length > 0) {
       setUserPockets(pockets);
     }
@@ -64,6 +69,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
 
   useEffect(() => {
     loadData();
+    ApiService.hydrateFromRemote().then(() => loadData()).catch(() => {});
   }, [currentUser]);
 
   const totalSpent = expenses.reduce((acc, curr) => acc + curr.amount, 0);
@@ -72,6 +78,16 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
 
   // Détermination de la poche associée à une dépense
   const resolvePocket = (exp: ExpenseRecord) => {
+    // 0. Dépense saisie librement (sans poche)
+    if (!exp.pocketKey || String(exp.pocketKey).toUpperCase() === 'FREE') {
+      return {
+        id: 'FREE',
+        icon: '🧾',
+        name: 'Dépense libre',
+        color: themeColors.accentCyan
+      };
+    }
+
     // 1. Recherche par ID direct dans les poches configurées
     const byId = userPockets.find(p => p.id === exp.pocketKey);
     if (byId) {
@@ -137,21 +153,43 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
     };
   };
 
-  // Options dynamiques de filtres basées sur les poches réelles
-  const filterOptions = [
-    { key: 'ALL', label: 'Toutes' },
-    ...userPockets.map(p => ({
-      key: p.id,
-      label: `${p.icon} ${p.name.split('&')[0].trim()}`
-    }))
-  ];
+  const isFreeMode = trackingMode === 'FREE';
+
+  // Options dynamiques de filtres :
+  // - Mode Saisie libre : uniquement les libellés des dépenses effectuées (sans icône)
+  // - Mode Poches : les poches configurées
+  const filterOptions = isFreeMode
+    ? (() => {
+        const seen = new Map<string, string>();
+        for (const e of expenses) {
+          const clean = (e.label || 'Dépense libre').trim() || 'Dépense libre';
+          const key = clean.toLowerCase();
+          if (!seen.has(key)) seen.set(key, clean);
+        }
+        return [
+          { key: 'ALL', label: 'Toutes' },
+          ...Array.from(seen.entries()).map(([key, label]) => ({ key, label }))
+        ];
+      })()
+    : [
+        { key: 'ALL', label: 'Toutes' },
+        ...userPockets.map(p => ({
+          key: p.id,
+          label: `${p.icon} ${p.name.split('&')[0].trim()}`
+        }))
+      ];
 
   const filteredExpenses = selectedFilter === 'ALL'
     ? expenses
-    : expenses.filter(e => {
-        const p = resolvePocket(e);
-        return e.pocketKey === selectedFilter || p.id === selectedFilter || p.name === selectedFilter;
-      });
+    : isFreeMode
+      ? expenses.filter(e => {
+          const clean = (e.label || 'Dépense libre').trim().toLowerCase() || 'dépense libre';
+          return clean === selectedFilter;
+        })
+      : expenses.filter(e => {
+          const p = resolvePocket(e);
+          return e.pocketKey === selectedFilter || p.id === selectedFilter || p.name === selectedFilter;
+        });
 
   // Ouvrir le formulaire d'édition
   const handleOpenEditModal = (exp: ExpenseRecord) => {
@@ -314,6 +352,10 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
         ) : (
           filteredExpenses.map(exp => {
             const p = resolvePocket(exp);
+            const leftBorderColor = isFreeMode ? themeColors.accentCyan : p.color;
+            const displayLabel = isFreeMode ? (exp.label || 'Dépense libre') : (exp.label || p.name);
+            const displaySub = isFreeMode ? exp.date : `${exp.date} • ${p.name}`;
+
             return (
               <TouchableOpacity
                 key={exp.id}
@@ -322,7 +364,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                   {
                     backgroundColor: themeColors.bgCard,
                     borderColor: themeColors.borderSubtle,
-                    borderLeftColor: p.color,
+                    borderLeftColor: leftBorderColor,
                     borderLeftWidth: 4
                   }
                 ]}
@@ -330,10 +372,14 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                 onPress={() => handleOpenEditModal(exp)}
               >
                 <View style={styles.expenseLeft}>
-                  <Text style={styles.pocketIcon}>{p.icon}</Text>
+                  {!isFreeMode ? <Text style={styles.pocketIcon}>{p.icon}</Text> : null}
                   <View style={{ flexShrink: 1 }}>
-                    <Text style={[styles.expenseLabel, { color: themeColors.textPrimary }]} numberOfLines={1}>{exp.label || p.name}</Text>
-                    <Text style={[styles.expenseDate, { color: themeColors.textSecondary }]}>{exp.date} • {p.name}</Text>
+                    <Text style={[styles.expenseLabel, { color: themeColors.textPrimary }]} numberOfLines={1}>
+                      {displayLabel}
+                    </Text>
+                    <Text style={[styles.expenseDate, { color: themeColors.textSecondary }]}>
+                      {displaySub}
+                    </Text>
                   </View>
                 </View>
 
@@ -360,7 +406,9 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>✏️ Corriger la Dépense</Text>
-                <Text style={styles.modalSub}>Modifiez le montant, la poche ou le libellé</Text>
+                <Text style={styles.modalSub}>
+                  {isFreeMode ? 'Modifiez le montant, le libellé ou la date' : 'Modifiez le montant, la poche ou le libellé'}
+                </Text>
               </View>
               <TouchableOpacity
                 style={styles.modalCloseBtn}
@@ -384,10 +432,35 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
               />
             </View>
 
-            {/* Choix de la Poche / Rubrique */}
+            {/* Choix de la Poche / Rubrique (uniquement en mode Poches) */}
+            {!isFreeMode ? (
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Affecter à la Rubrique :</Text>
               <View style={styles.pocketsPickerRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.pocketPickerItem,
+                    editPocketId === 'FREE' && {
+                      borderColor: themeColors.accentCyan,
+                      backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                      borderWidth: 1.5
+                    }
+                  ]}
+                  onPress={() => {
+                    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch (e) {}
+                    setEditPocketId('FREE');
+                  }}
+                >
+                  <Text style={styles.pocketPickerIcon}>🧾</Text>
+                  <Text
+                    style={[
+                      styles.pocketPickerName,
+                      editPocketId === 'FREE' && { color: themeColors.accentCyan, fontWeight: '700' }
+                    ]}
+                  >
+                    Libre
+                  </Text>
+                </TouchableOpacity>
                 {userPockets.map(pocket => {
                   const isSelected = editPocketId === pocket.id;
                   const borderCol = pocket.colorHex || colors.accentEmerald;
@@ -428,6 +501,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                 })}
               </View>
             </View>
+            ) : null}
 
             {/* Champ Libellé */}
             <View style={styles.inputGroup}>

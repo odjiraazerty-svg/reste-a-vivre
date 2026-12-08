@@ -11,6 +11,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import { DashboardScreen } from './src/screens/DashboardScreen';
+import { SupervisionScreen } from './src/screens/SupervisionScreen';
 import { CalibrationScreen } from './src/screens/CalibrationScreen';
 import { AiAuditScreen } from './src/screens/AiAuditScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
@@ -62,7 +63,7 @@ export default function App() {
 
 function MainApp() {
   const { theme, colors: themeColors, isDark, toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<'DASH' | 'SETTINGS' | 'AUDIT' | 'HISTORY'>('DASH');
+  const [activeTab, setActiveTab] = useState<'DASH' | 'SUPERVISION' | 'SETTINGS' | 'AUDIT' | 'HISTORY'>('DASH');
   const [currentUser, setCurrentUser] = useState<StoredUser | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
@@ -98,7 +99,7 @@ function MainApp() {
   const handleThemeToggle = () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) {}
+    } catch (e) { }
     toggleTheme();
   };
 
@@ -170,7 +171,18 @@ function MainApp() {
 
       {/* Contenu de l'écran actif */}
       <View style={styles.content}>
-        {activeTab === 'DASH' && <DashboardScreen currentUser={currentUser} />}
+        {activeTab === 'DASH' && (
+          <DashboardScreen
+            currentUser={currentUser}
+            onOpenSupervision={() => setActiveTab('SUPERVISION')}
+          />
+        )}
+        {activeTab === 'SUPERVISION' && (
+          <SupervisionScreen
+            currentUser={currentUser}
+            onNavigate={(tab) => setActiveTab(tab)}
+          />
+        )}
         {activeTab === 'SETTINGS' && <CalibrationScreen currentUser={currentUser} />}
         {activeTab === 'AUDIT' && <AiAuditScreen currentUser={currentUser} />}
         {activeTab === 'HISTORY' && <HistoryScreen currentUser={currentUser} />}
@@ -194,6 +206,18 @@ function MainApp() {
             { color: activeTab === 'DASH' ? themeColors.accentEmerald : themeColors.textMuted },
             activeTab === 'DASH' && styles.dockLabelActive
           ]}>Budgéo</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.dockBtn, activeTab === 'SUPERVISION' && styles.dockBtnActive]}
+          onPress={() => setActiveTab('SUPERVISION')}
+        >
+          <Text style={styles.dockIcon}>📈</Text>
+          <Text style={[
+            styles.dockLabel,
+            { color: activeTab === 'SUPERVISION' ? themeColors.accentEmerald : themeColors.textMuted },
+            activeTab === 'SUPERVISION' && styles.dockLabelActive
+          ]}>Tableau</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -368,9 +392,9 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'android' ? 26 : 10
   },
   dockBtn: {
+    flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    width: 70
+    justifyContent: 'center'
   },
   dockBtnActive: {},
   dockIcon: {
