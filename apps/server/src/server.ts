@@ -9,6 +9,7 @@ import { pocketRoutes } from './routes/pockets';
 import { aiRoutes } from './routes/ai';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { paymentRoutes } from './routes/payments';
+import { adminApiRoutes, adminUiRoutes } from './routes/admin';
 
 dotenv.config();
 
@@ -59,6 +60,8 @@ server.register(pocketRoutes, { prefix: '/api/v1/pockets' });
 server.register(aiRoutes, { prefix: '/api/v1/ai' });
 server.register(subscriptionRoutes, { prefix: '/api/v1/subscriptions' });
 server.register(paymentRoutes, { prefix: '/api/v1/payments' });
+server.register(adminApiRoutes, { prefix: '/api/v1/admin' });
+server.register(adminUiRoutes);
 
 // 4. Démarrage du Serveur
 const PORT = Number(process.env.PORT) || 4000;

@@ -1,6 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { query } from '../db/pool';
 import { computeSubscriptionSnapshot, ensureSubscriptionSchema } from './subscriptions';
+import { hashPassword, verifyPassword } from '../utils/password';
 
 let authSchemaEnsured = false;
 async function ensureAuthSchema() {
@@ -41,7 +42,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
     try {
       await ensureAuthSchema();
-      const passwordHash = `mock_hash_${password}`;
+      const passwordHash = hashPassword(password);
 
       const rows = await query(
         `INSERT INTO users (email, username, password_hash, currency, tracking_mode)
@@ -128,6 +129,19 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const user = rows[0];
+      const passwordOk = verifyPassword(password, user.password_hash);
+      if (!passwordOk) {
+        return reply.status(401).send({ error: 'Mot de passe incorrect' });
+      }
+
+      // Migration transparente vers scrypt lors de la connexion si ancien hash
+      if (user.password_hash && !user.password_hash.startsWith('scrypt$')) {
+        query(`UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, [
+          hashPassword(password),
+          user.id
+        ]).catch(() => {});
+      }
+
       const token = fastify.jwt.sign({ userId: user.id, username: user.username, email: user.email });
       const sub = computeSubscriptionSnapshot(user);
 
