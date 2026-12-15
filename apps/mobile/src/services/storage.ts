@@ -54,6 +54,7 @@ const STORAGE_KEYS = {
   USER_PROFILE: '@rav_user_profile',
   EXPENSES: '@rav_expenses_list',
   PENDING_SYNC: '@rav_pending_sync_queue',
+  PENDING_DELETED_EXPENSES: '@rav_pending_deleted_expenses',
   DYNAMIC_POCKETS: '@rav_dynamic_pockets',
   DAILY_INCOMES: '@rav_daily_incomes',
   DAILY_CLOSURES: '@rav_daily_closures',
@@ -95,6 +96,7 @@ export class StorageService {
     await AsyncStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
     await AsyncStorage.removeItem(STORAGE_KEYS.EXPENSES);
     await AsyncStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
+    await AsyncStorage.removeItem(STORAGE_KEYS.PENDING_DELETED_EXPENSES);
     await AsyncStorage.removeItem(STORAGE_KEYS.DYNAMIC_POCKETS);
     await AsyncStorage.removeItem(STORAGE_KEYS.DAILY_INCOMES);
     await AsyncStorage.removeItem(STORAGE_KEYS.DAILY_CLOSURES);
@@ -115,16 +117,20 @@ export class StorageService {
     const user = await this.getCurrentUser();
     const userId = user?.id || '7f83a1b2-c0e4-4d89-9821-654e99f81a02';
 
+    const uid = generateUUID();
+    const now = new Date();
+    const localDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
     const newExpense: ExpenseRecord = {
-      id: generateUUID(),
+      id: uid,
       userId,
       pocketKey: params.pocketKey,
       cycleId: 'c123a1b2-c0e4-4d89-9821-654e99f81a01',
       amount: params.amount,
-      date: new Date().toISOString().split('T')[0],
+      date: localDateStr,
       label: params.label || '',
-      clientSyncId: generateUUID(),
-      createdAt: new Date()
+      clientSyncId: uid,
+      createdAt: now
     };
 
     // 1. Sauvegarde dans la liste locale des dépenses
@@ -147,27 +153,66 @@ export class StorageService {
     return str ? JSON.parse(str) : [];
   }
 
+  public static async getPendingDeletedExpenseIds(): Promise<string[]> {
+    const raw = await AsyncStorage.getItem(STORAGE_KEYS.PENDING_DELETED_EXPENSES);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public static async addPendingDeletedExpenseIds(ids: string[]): Promise<void> {
+    const clean = ids.filter(Boolean);
+    if (clean.length === 0) return;
+    const existing = await this.getPendingDeletedExpenseIds();
+    const merged = Array.from(new Set([...existing, ...clean]));
+    await AsyncStorage.setItem(STORAGE_KEYS.PENDING_DELETED_EXPENSES, JSON.stringify(merged));
+  }
+
+  public static async removePendingDeletedExpenseIds(ids: string[]): Promise<void> {
+    const toRemove = new Set(ids.filter(Boolean));
+    if (toRemove.size === 0) return;
+    const existing = await this.getPendingDeletedExpenseIds();
+    const remaining = existing.filter(id => !toRemove.has(id));
+    await AsyncStorage.setItem(STORAGE_KEYS.PENDING_DELETED_EXPENSES, JSON.stringify(remaining));
+  }
+
   /**
    * Fusionne les dépenses récupérées depuis la base distante PostgreSQL avec le cache local
-   * sans perdre les dépenses locales non encore synchronisées et sans doublons.
+   * sans perdre les dépenses locales non encore synchronisées, sans doublons,
+   * et sans jamais ressusciter une dépense supprimée localement.
    */
   public static async mergeRemoteExpenses(remoteExpenses: ExpenseRecord[]): Promise<ExpenseRecord[]> {
-    const existingList = await this.getLocalExpenses();
-    const pendingQueue = await this.getPendingSyncQueue();
+    const [existingList, pendingQueue, deletedIds] = await Promise.all([
+      this.getLocalExpenses(),
+      this.getPendingSyncQueue(),
+      this.getPendingDeletedExpenseIds()
+    ]);
+
+    const deletedSet = new Set(deletedIds);
     const pendingKeys = new Set(
       pendingQueue.flatMap(e => [e.id, e.clientSyncId].filter(Boolean))
     );
 
     const byKey = new Map<string, ExpenseRecord>();
 
-    // 1. D'abord les dépenses distantes (source de vérité serveur)
+    // 1. D'abord les dépenses distantes (source de vérité serveur), en excluant les suppressions en attente
     for (const remote of remoteExpenses) {
+      if (deletedSet.has(remote.id) || (remote.clientSyncId && deletedSet.has(remote.clientSyncId))) {
+        continue;
+      }
       const key = remote.clientSyncId || remote.id;
       byKey.set(key, remote);
     }
 
     // 2. Conserver les dépenses locales en attente de synchro (ou créées hors-ligne)
     for (const local of existingList) {
+      if (deletedSet.has(local.id) || (local.clientSyncId && deletedSet.has(local.clientSyncId))) {
+        continue;
+      }
       const key = local.clientSyncId || local.id;
       if (!byKey.has(key) && (pendingKeys.has(local.id) || pendingKeys.has(local.clientSyncId))) {
         byKey.set(key, local);
@@ -184,7 +229,7 @@ export class StorageService {
   }
 
   /**
-   * Met à jour une dépense existante en local
+   * Met à jour une dépense existante en local (liste + file de synchro en attente)
    */
   public static async updateExpenseLocally(
     id: string,
@@ -193,31 +238,69 @@ export class StorageService {
       pocketKey?: string;
       label?: string;
       date?: string;
-    }
+    },
+    clientSyncId?: string
   ): Promise<ExpenseRecord | null> {
+    const match = (e: ExpenseRecord) =>
+      e.id === id ||
+      e.clientSyncId === id ||
+      (!!clientSyncId && (e.id === clientSyncId || e.clientSyncId === clientSyncId));
+
     const existingStr = await AsyncStorage.getItem(STORAGE_KEYS.EXPENSES);
     const list: ExpenseRecord[] = existingStr ? JSON.parse(existingStr) : [];
-    const index = list.findIndex(e => e.id === id || e.clientSyncId === id);
+    const index = list.findIndex(match);
     if (index === -1) return null;
 
     list[index] = {
       ...list[index],
       ...updates
     };
-
     await AsyncStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(list));
+
+    // Mettre aussi à jour si elle est encore dans la file pending_sync
+    const pendingQueue = await this.getPendingSyncQueue();
+    const pendingIdx = pendingQueue.findIndex(match);
+    if (pendingIdx !== -1) {
+      pendingQueue[pendingIdx] = { ...pendingQueue[pendingIdx], ...updates };
+      await AsyncStorage.setItem(STORAGE_KEYS.PENDING_SYNC, JSON.stringify(pendingQueue));
+    }
+
     return list[index];
   }
 
   /**
-   * Supprime une dépense localement
+   * Supprime une dépense localement (liste + file pending_sync + tombstone anti-résurrection)
    */
-  public static async deleteExpenseLocally(id: string): Promise<boolean> {
+  public static async deleteExpenseLocally(id: string, clientSyncId?: string): Promise<string[]> {
     const existingStr = await AsyncStorage.getItem(STORAGE_KEYS.EXPENSES);
     const list: ExpenseRecord[] = existingStr ? JSON.parse(existingStr) : [];
-    const filtered = list.filter(e => e.id !== id && e.clientSyncId !== id);
-    await AsyncStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(filtered));
-    return true;
+    const pendingQueue = await this.getPendingSyncQueue();
+
+    const matchesTarget = (e: ExpenseRecord) =>
+      e.id === id ||
+      e.clientSyncId === id ||
+      (!!clientSyncId && (e.id === clientSyncId || e.clientSyncId === clientSyncId));
+
+    // Collecter TOUS les identifiants (id serveur + clientSyncId) avant suppression
+    const matchedIds = new Set<string>([id]);
+    if (clientSyncId) matchedIds.add(clientSyncId);
+    for (const e of [...list, ...pendingQueue]) {
+      if (matchesTarget(e)) {
+        if (e.id) matchedIds.add(e.id);
+        if (e.clientSyncId) matchedIds.add(e.clientSyncId);
+      }
+    }
+
+    const filtered = list.filter(e => !matchesTarget(e));
+    const filteredPending = pendingQueue.filter(e => !matchesTarget(e));
+
+    await Promise.all([
+      AsyncStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(filtered)),
+      AsyncStorage.setItem(STORAGE_KEYS.PENDING_SYNC, JSON.stringify(filteredPending)),
+      this.addPendingDeletedExpenseIds(Array.from(matchedIds))
+    ]);
+
+    return Array.from(matchedIds);
   }
 
   public static async getPendingSyncQueue(): Promise<ExpenseRecord[]> {

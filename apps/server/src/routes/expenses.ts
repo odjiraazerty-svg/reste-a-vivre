@@ -191,7 +191,7 @@ export const expenseRoutes: FastifyPluginAsync = async (fastify) => {
   }, async (request, reply) => {
     const { userId } = request.user as { userId: string };
     const { id } = request.params as { id: string };
-    const { amount, pocketId, label, expenseDate } = request.body as any;
+    const { amount, pocketId, label, expenseDate, clientSyncId } = request.body as any;
 
     try {
       const updates: string[] = [];
@@ -237,9 +237,21 @@ export const expenseRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: 'Aucun champ à modifier' });
       }
 
-      values.push(id, userId);
+      const idParam = idx++;
+      const syncIdParam = idx++;
+      const userParam = idx++;
+      values.push(id, clientSyncId || null, userId);
+
       const rows = await query(
-        `UPDATE expenses SET ${updates.join(', ')} WHERE (id::text = $${idx++} OR client_sync_id = $${idx - 1}) AND user_id = $${idx++} RETURNING *`,
+        `UPDATE expenses
+         SET ${updates.join(', ')}
+         WHERE (
+           id::text = $${idParam}
+           OR client_sync_id = $${idParam}
+           OR ($${syncIdParam}::text IS NOT NULL AND (id::text = $${syncIdParam} OR client_sync_id = $${syncIdParam}))
+         )
+         AND user_id = $${userParam}
+         RETURNING *`,
         values
       );
 
@@ -249,19 +261,27 @@ export const expenseRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  // Supprimer une dépense
+  // Supprimer une dépense (matching par id serveur OU client_sync_id)
   fastify.delete('/:id', {
     onRequest: [fastify.authenticate]
   }, async (request, reply) => {
     const { userId } = request.user as { userId: string };
     const { id } = request.params as { id: string };
+    const { clientSyncId } = (request.query as { clientSyncId?: string }) || {};
 
     try {
-      await query(
-        `DELETE FROM expenses WHERE (id::text = $1 OR client_sync_id = $1) AND user_id = $2`,
-        [id, userId]
+      const deleted = await query(
+        `DELETE FROM expenses
+         WHERE (
+           id::text = $1
+           OR client_sync_id = $1
+           OR ($2::text IS NOT NULL AND (id::text = $2 OR client_sync_id = $2))
+         )
+         AND user_id = $3
+         RETURNING id, client_sync_id`,
+        [id, clientSyncId || null, userId]
       );
-      return { success: true, message: 'Dépense supprimée' };
+      return { success: true, deletedCount: deleted.length, message: 'Dépense supprimée' };
     } catch (err: any) {
       return reply.status(500).send({ error: 'Erreur lors de la suppression', details: err.message });
     }

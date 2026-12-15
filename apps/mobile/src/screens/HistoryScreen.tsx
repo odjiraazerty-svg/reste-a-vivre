@@ -8,9 +8,7 @@ import {
   SafeAreaView,
   Modal,
   TextInput,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform
+  ActivityIndicator
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { StorageService, TrackingMode } from '../services/storage';
@@ -18,9 +16,15 @@ import { ApiService } from '../services/api';
 import { ExpenseRecord, DynamicPocketDefinition } from '@rav/engine';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 
-export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) => {
+export const HistoryScreen: React.FC<{
+  currentUser?: any;
+  isPro?: boolean;
+  onOpenProModal?: () => void;
+}> = ({ currentUser, isPro = false, onOpenProModal }) => {
   const { colors: themeColors, isDark } = useTheme();
+  const { bottomOffset, cardBottomPadding, maxModalHeight } = useKeyboardInset();
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [userPockets, setUserPockets] = useState<DynamicPocketDefinition[]>([]);
   const [trackingMode, setTrackingMode] = useState<TrackingMode>('POCKETS');
@@ -35,6 +39,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
   const [editLabel, setEditLabel] = useState('');
   const [editDate, setEditDate] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -69,11 +74,14 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
 
   useEffect(() => {
     loadData();
-    ApiService.hydrateFromRemote().then(() => loadData()).catch(() => {});
-  }, [currentUser]);
+    if (isPro) {
+      ApiService.hydrateFromRemote().then(() => loadData()).catch(() => {});
+    }
+  }, [currentUser, isPro]);
 
   const totalSpent = expenses.reduce((acc, curr) => acc + curr.amount, 0);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const nowLocal = new Date();
+  const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
   const spentToday = expenses.filter(e => e.date === todayStr).reduce((acc, curr) => acc + curr.amount, 0);
 
   // Détermination de la poche associée à une dépense
@@ -194,7 +202,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
   // Ouvrir le formulaire d'édition
   const handleOpenEditModal = (exp: ExpenseRecord) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
 
     const resolved = resolvePocket(exp);
@@ -218,30 +226,35 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
     try {
       setIsSavingEdit(true);
       try {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) {}
 
       const targetPocket = userPockets.find(p => p.id === editPocketId);
       const pocketLabel = editLabel.trim() || targetPocket?.name || 'Dépense';
 
       // 1. Sauvegarde locale instantanée (0 ms de latence)
-      await StorageService.updateExpenseLocally(editingExpense.id, {
-        amount: numAmount,
-        pocketKey: editPocketId,
-        label: pocketLabel,
-        date: editDate
-      });
+      await StorageService.updateExpenseLocally(
+        editingExpense.id,
+        {
+          amount: numAmount,
+          pocketKey: editPocketId,
+          label: pocketLabel,
+          date: editDate
+        },
+        editingExpense.clientSyncId
+      );
 
-      // 2. Synchronisation API / PostgreSQL en tâche de fond
+      // 2. Synchronisation API / PostgreSQL en tâche de fond (id serveur + clientSyncId)
       ApiService.updateExpense(editingExpense.id, {
         amount: numAmount,
         pocketId: editPocketId,
         label: pocketLabel,
-        expenseDate: editDate
+        expenseDate: editDate,
+        clientSyncId: editingExpense.clientSyncId
       }).catch(err => console.warn('Sync update expense API:', err));
 
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) {}
 
       // Mettre à jour l'état local dans l'écran
@@ -265,24 +278,48 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
     }
   };
 
-  // Supprimer une dépense
+  // Supprimer une dépense (local + tombstone anti-résurrection + PostgreSQL)
   const handleDeleteExpense = async () => {
-    if (!editingExpense) return;
+    if (!editingExpense || isDeleting) return;
+
+    const targetId = editingExpense.id;
+    const targetSyncId = editingExpense.clientSyncId;
 
     try {
+      setIsDeleting(true);
       try {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) {}
 
-      await StorageService.deleteExpenseLocally(editingExpense.id);
-      ApiService.deleteExpense(editingExpense.id).catch(err => console.warn('Sync delete API:', err));
+      // 1. Suppression locale immédiate + retrait pending_sync + tombstone persistant
+      await StorageService.deleteExpenseLocally(targetId, targetSyncId);
 
-      setExpenses(prev => prev.filter(e => e.id !== editingExpense.id));
+      // 2. Mise à jour immédiate de la liste affichée
+      setExpenses(prev =>
+        prev.filter(
+          e =>
+            e.id !== targetId &&
+            e.clientSyncId !== targetId &&
+            (!targetSyncId || (e.id !== targetSyncId && e.clientSyncId !== targetSyncId))
+        )
+      );
+
+      // 3. Synchronisation serveur avec timeout de sécurité (si hors-ligne, le tombstone purge au prochain sync)
+      await Promise.race([
+        ApiService.deleteExpense(targetId, targetSyncId).catch(err => {
+          console.warn('Sync delete API:', err);
+          return false;
+        }),
+        new Promise(resolve => setTimeout(resolve, 5000))
+      ]);
+
       setIsEditModalVisible(false);
       setEditingExpense(null);
-      showToast('🗑️ Dépense supprimée');
+      showToast('🗑️ Dépense supprimée définitivement');
     } catch (err) {
       console.warn('Erreur suppression:', err);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -302,9 +339,23 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
             <Text style={[styles.title, { color: themeColors.textPrimary }]}>Historique & Activité</Text>
             <Text style={[styles.subtitle, { color: themeColors.textSecondary }]}>Cycle en cours • Touchez une dépense pour corriger</Text>
           </View>
-          <View style={styles.cloudBadge}>
-            <Text style={styles.cloudBadgeText}>☁️ Synchronisé</Text>
-          </View>
+          <TouchableOpacity
+            style={[
+              styles.cloudBadge,
+              !isPro && {
+                backgroundColor: 'rgba(197, 161, 77, 0.14)',
+                borderColor: 'rgba(197, 161, 77, 0.4)'
+              }
+            ]}
+            onPress={() => {
+              if (!isPro) onOpenProModal?.();
+            }}
+            activeOpacity={isPro ? 1 : 0.8}
+          >
+            <Text style={[styles.cloudBadgeText, !isPro && { color: '#C5A14D' }]}>
+              {isPro ? '☁️ Cloud Pro' : '📱 Local • Pro 👑'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* KPIs */}
@@ -396,41 +447,47 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
       </ScrollView>
 
       {/* Modal de Correction de Dépense */}
-      <Modal visible={isEditModalVisible} animationType="slide" transparent>
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalCard}>
-            {/* Barre de titre du modal */}
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>✏️ Corriger la Dépense</Text>
-                <Text style={styles.modalSub}>
-                  {isFreeMode ? 'Modifiez le montant, le libellé ou la date' : 'Modifiez le montant, la poche ou le libellé'}
-                </Text>
+      <Modal
+        visible={isEditModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsEditModalVisible(false)}
+      >
+        <View style={[styles.modalOverlay, { paddingBottom: bottomOffset }]}>
+          <View style={[styles.modalCard, { maxHeight: maxModalHeight }]}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: cardBottomPadding }}
+            >
+              {/* Barre de titre du modal */}
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={styles.modalTitle}>✏️ Corriger la Dépense</Text>
+                  <Text style={styles.modalSub}>
+                    {isFreeMode ? 'Modifiez le montant, le libellé ou la date' : 'Modifiez le montant, la poche ou le libellé'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.modalCloseBtn}
+                  onPress={() => setIsEditModalVisible(false)}
+                >
+                  <Text style={styles.modalCloseText}>✕</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                style={styles.modalCloseBtn}
-                onPress={() => setIsEditModalVisible(false)}
-              >
-                <Text style={styles.modalCloseText}>✕</Text>
-              </TouchableOpacity>
-            </View>
 
-            {/* Champ Montant */}
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Montant ({currency})</Text>
-              <TextInput
-                style={styles.textInputLarge}
-                keyboardType="numeric"
-                value={editAmount}
-                onChangeText={setEditAmount}
-                placeholder="0.00"
-                placeholderTextColor={colors.textMuted}
-                autoFocus
-              />
-            </View>
+              {/* Champ Montant */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Montant ({currency})</Text>
+                <TextInput
+                  style={styles.textInputLarge}
+                  keyboardType="numeric"
+                  value={editAmount}
+                  onChangeText={setEditAmount}
+                  placeholder="0.00"
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
 
             {/* Choix de la Poche / Rubrique (uniquement en mode Poches) */}
             {!isFreeMode ? (
@@ -447,7 +504,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                     }
                   ]}
                   onPress={() => {
-                    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch (e) {}
+                    try { Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {}); } catch (e) {}
                     setEditPocketId('FREE');
                   }}
                 >
@@ -478,7 +535,7 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                       ]}
                       onPress={() => {
                         try {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                          Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
                         } catch (e) {}
                         setEditPocketId(pocket.id);
                         if (!editLabel || userPockets.some(p => p.name === editLabel)) {
@@ -527,29 +584,35 @@ export const HistoryScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
               />
             </View>
 
-            {/* Boutons d'Action */}
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={[styles.btnSaveEdit, isSavingEdit && styles.btnDisabled]}
-                onPress={handleSaveCorrection}
-                disabled={isSavingEdit}
-              >
-                {isSavingEdit ? (
-                  <ActivityIndicator color="#07090E" size="small" />
-                ) : (
-                  <Text style={styles.btnSaveEditText}>💾 Enregistrer la correction</Text>
-                )}
-              </TouchableOpacity>
+              {/* Boutons d'Action */}
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={[styles.btnSaveEdit, (isSavingEdit || isDeleting) && styles.btnDisabled]}
+                  onPress={handleSaveCorrection}
+                  disabled={isSavingEdit || isDeleting}
+                >
+                  {isSavingEdit ? (
+                    <ActivityIndicator color="#07090E" size="small" />
+                  ) : (
+                    <Text style={styles.btnSaveEditText}>💾 Enregistrer la correction</Text>
+                  )}
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.btnDeleteExpense}
-                onPress={handleDeleteExpense}
-              >
-                <Text style={styles.btnDeleteExpenseText}>🗑️ Supprimer cette dépense</Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={[styles.btnDeleteExpense, (isDeleting || isSavingEdit) && styles.btnDisabled]}
+                  onPress={handleDeleteExpense}
+                  disabled={isDeleting || isSavingEdit}
+                >
+                  {isDeleting ? (
+                    <ActivityIndicator color="#F87171" size="small" />
+                  ) : (
+                    <Text style={styles.btnDeleteExpenseText}>🗑️ Supprimer cette dépense</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -652,7 +715,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgSurface,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
-    padding: 20,
+    paddingTop: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 0,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     maxHeight: '90%'

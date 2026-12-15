@@ -259,10 +259,11 @@ export class ApiService {
 
   /**
    * Récupère les dépenses enregistrées sur la base distante PostgreSQL
+   * Retourne null si le serveur est injoignable (pour distinguer erreur réseau vs 0 dépense)
    */
-  public static async fetchExpensesFromPostgres(): Promise<any[]> {
+  public static async fetchExpensesFromPostgres(): Promise<any[] | null> {
     const token = await this.getAuthToken();
-    if (!token) return [];
+    if (!token) return null;
 
     try {
       const response = await fetch(`${API_BASE_URL}/expenses`, {
@@ -276,14 +277,49 @@ export class ApiService {
     } catch (err: any) {
       console.warn('[API Expenses] Impossible de charger les dépenses distantes:', err.message);
     }
-    return [];
+    return null;
+  }
+
+  /**
+   * Envoie au serveur toutes les suppressions de dépenses en attente (tombstones)
+   */
+  public static async syncPendingDeletions(): Promise<number> {
+    const pendingIds = await StorageService.getPendingDeletedExpenseIds();
+    if (pendingIds.length === 0) return 0;
+
+    const token = await this.getAuthToken();
+    if (!token) return 0;
+
+    let deletedOnServer = 0;
+    const confirmed: string[] = [];
+
+    for (const targetId of pendingIds) {
+      try {
+        const response = await fetch(`${API_BASE_URL}/expenses/${encodeURIComponent(targetId)}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (response.ok) {
+          confirmed.push(targetId);
+          deletedOnServer++;
+        }
+      } catch {
+        // Restera dans la file pour la prochaine synchro
+      }
+    }
+
+    if (confirmed.length > 0) {
+      await StorageService.removePendingDeletedExpenseIds(confirmed);
+    }
+    return deletedOnServer;
   }
 
   /**
    * Synchronisation bidirectionnelle complète avec la base distante :
-   * 1. Envoie les dépenses locales en attente
-   * 2. Hydrate la calibration du cycle actif
-   * 3. Hydrate les poches et les dépenses distantes
+   * 1. Purge sur PostgreSQL les dépenses supprimées localement
+   * 2. Envoie les dépenses locales en attente
+   * 3. Hydrate la calibration du cycle actif
+   * 4. Hydrate les poches et les dépenses distantes
    */
   public static async hydrateFromRemote(): Promise<{
     synced: number;
@@ -292,6 +328,7 @@ export class ApiService {
     error?: string;
   }> {
     try {
+      await this.syncPendingDeletions();
       const syncResult = await this.syncPendingExpenses();
       const user = await StorageService.getCurrentUser();
 
@@ -360,7 +397,7 @@ export class ApiService {
         await StorageService.saveLocalPockets(remotePockets);
       }
 
-      if (remoteExpenses.length > 0) {
+      if (remoteExpenses !== null) {
         const normalized = remoteExpenses.map((e: any) => ({
           id: e.id,
           userId: user?.id || '',
@@ -378,7 +415,7 @@ export class ApiService {
       return {
         synced: syncResult.synced,
         cycleLoaded,
-        expensesCount: remoteExpenses.length,
+        expensesCount: remoteExpenses ? remoteExpenses.length : 0,
         error: syncResult.error
       };
     } catch (err: any) {
@@ -480,17 +517,17 @@ export class ApiService {
   }
 
   /**
-   * Modifie une dépense existante dans PostgreSQL
+   * Modifie une dépense existante dans PostgreSQL (matching id serveur ou clientSyncId)
    */
   public static async updateExpense(
     id: string,
-    updates: { amount?: number; pocketId?: string; label?: string; expenseDate?: string }
+    updates: { amount?: number; pocketId?: string; label?: string; expenseDate?: string; clientSyncId?: string }
   ): Promise<boolean> {
     const token = await this.getAuthToken();
     if (!token) return false;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
+      const response = await fetch(`${API_BASE_URL}/expenses/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -505,18 +542,39 @@ export class ApiService {
   }
 
   /**
-   * Supprime une dépense dans PostgreSQL
+   * Supprime une dépense dans PostgreSQL (par id serveur et/ou clientSyncId)
+   * et nettoie les tombstones locaux dès confirmation serveur.
    */
-  public static async deleteExpense(id: string): Promise<boolean> {
+  public static async deleteExpense(id: string, clientSyncId?: string): Promise<boolean> {
     const token = await this.getAuthToken();
     if (!token) return false;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/expenses/${id}`, {
+      const qs = clientSyncId && clientSyncId !== id
+        ? `?clientSyncId=${encodeURIComponent(clientSyncId)}`
+        : '';
+      const response = await fetch(`${API_BASE_URL}/expenses/${encodeURIComponent(id)}${qs}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      return response.ok;
+
+      // Compatibilité ascendante si l'id local diffère du clientSyncId stocké sur le serveur
+      let syncOk = true;
+      if (clientSyncId && clientSyncId !== id) {
+        const resSync = await fetch(`${API_BASE_URL}/expenses/${encodeURIComponent(clientSyncId)}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        }).catch(() => null);
+        syncOk = Boolean(resSync && resSync.ok);
+      }
+
+      if (response.ok && syncOk) {
+        const toClear = [id];
+        if (clientSyncId) toClear.push(clientSyncId);
+        await StorageService.removePendingDeletedExpenseIds(toClear);
+        return true;
+      }
+      return false;
     } catch (err) {
       return false;
     }

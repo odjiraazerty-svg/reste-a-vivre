@@ -18,6 +18,9 @@ import { HistoryScreen } from './src/screens/HistoryScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { StorageService, StoredUser } from './src/services/storage';
 import { ApiService } from './src/services/api';
+import { SubscriptionService, SubscriptionState, computeLocalSubscriptionState } from './src/services/subscription';
+import { BudgeoProModal } from './src/components/BudgeoProModal';
+import { RenewalBanner } from './src/components/RenewalBanner';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { colors } from './src/theme/colors';
 
@@ -66,6 +69,19 @@ function MainApp() {
   const [activeTab, setActiveTab] = useState<'DASH' | 'SUPERVISION' | 'SETTINGS' | 'AUDIT' | 'HISTORY'>('DASH');
   const [currentUser, setCurrentUser] = useState<StoredUser | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [subscription, setSubscription] = useState<SubscriptionState>(() => computeLocalSubscriptionState({}));
+  const [proModalVisible, setProModalVisible] = useState(false);
+  const [renewalBannerDismissed, setRenewalBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    const unsub = SubscriptionService.subscribe((next) => {
+      setSubscription(next);
+      if (next.isExpiringSoon || next.isExpired) {
+        setRenewalBannerDismissed(false);
+      }
+    });
+    return unsub;
+  }, []);
 
   useEffect(() => {
     // Vérification de la session enregistrée sur le smartphone
@@ -76,6 +92,9 @@ function MainApp() {
         if (storedUser && storedToken) {
           ApiService.setAuthToken(storedToken);
           setCurrentUser(storedUser);
+          const localSub = await SubscriptionService.getLocalState();
+          setSubscription(localSub);
+          SubscriptionService.syncFromRemote().then(setSubscription).catch(() => {});
         } else {
           setCurrentUser(null);
         }
@@ -92,13 +111,14 @@ function MainApp() {
 
   const handleLogout = async () => {
     await StorageService.resetAllStorage();
+    await SubscriptionService.clearLocalState();
     await ApiService.logout();
     setCurrentUser(null);
   };
 
   const handleThemeToggle = () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     toggleTheme();
   };
@@ -120,7 +140,14 @@ function MainApp() {
     return (
       <MobileSimulatorWrapper themeColors={themeColors} isDark={isDark}>
         <StatusBar style={isDark ? 'light' : 'dark'} translucent={false} backgroundColor={themeColors.bgDeep} />
-        <AuthScreen onAuthSuccess={(user) => setCurrentUser(user)} />
+        <AuthScreen
+          onAuthSuccess={async (user) => {
+            setCurrentUser(user);
+            const localSub = await SubscriptionService.getLocalState();
+            setSubscription(localSub);
+            SubscriptionService.syncFromRemote().then(setSubscription).catch(() => {});
+          }}
+        />
       </MobileSimulatorWrapper>
     );
   }
@@ -142,7 +169,22 @@ function MainApp() {
           <Text style={[styles.userEmail, { color: themeColors.textPrimary }]} numberOfLines={1}>
             {currentUser.username ? `@${currentUser.username}` : currentUser.email}
           </Text>
-          <Text style={styles.userBadge}>PROTÉGÉ 🛡️</Text>
+          <TouchableOpacity
+            style={[
+              styles.proHeaderBadge,
+              subscription.isPro
+                ? { backgroundColor: 'rgba(197, 161, 77, 0.22)', borderColor: '#C5A14D' }
+                : { backgroundColor: 'rgba(37, 80, 159, 0.22)', borderColor: 'rgba(197, 161, 77, 0.55)' }
+            ]}
+            onPress={() => setProModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.proHeaderBadgeText, { color: subscription.isPro ? '#C5A14D' : '#FDE68A' }]}>
+              {subscription.isPro
+                ? `${subscription.category === 'FAMILLE' ? '👨‍👩‍👧‍👦 FAMILLE' : subscription.category === 'COMMUNAUTE' ? '🏘️ COMM.' : '👑 SOLO'} • ${subscription.daysRemaining}j`
+                : '⭐ PASSER PRO'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* Sélecteur de Thème Rapide (Fond Blanc / Nuit) */}
@@ -169,23 +211,48 @@ function MainApp() {
         </TouchableOpacity>
       </View>
 
+      {/* Relance douce J-3 avant expiration ou Pass expiré (renouvelable en 2 clics) */}
+      <RenewalBanner
+        subscription={subscription}
+        dismissed={renewalBannerDismissed}
+        onDismiss={() => setRenewalBannerDismissed(true)}
+        onRenewPress={() => setProModalVisible(true)}
+      />
+
       {/* Contenu de l'écran actif */}
       <View style={styles.content}>
         {activeTab === 'DASH' && (
           <DashboardScreen
             currentUser={currentUser}
+            isPro={subscription.isPro}
+            onOpenProModal={() => setProModalVisible(true)}
             onOpenSupervision={() => setActiveTab('SUPERVISION')}
           />
         )}
         {activeTab === 'SUPERVISION' && (
           <SupervisionScreen
             currentUser={currentUser}
+            isPro={subscription.isPro}
+            onOpenProModal={() => setProModalVisible(true)}
             onNavigate={(tab) => setActiveTab(tab)}
           />
         )}
         {activeTab === 'SETTINGS' && <CalibrationScreen currentUser={currentUser} />}
-        {activeTab === 'AUDIT' && <AiAuditScreen currentUser={currentUser} />}
-        {activeTab === 'HISTORY' && <HistoryScreen currentUser={currentUser} />}
+        {activeTab === 'AUDIT' && (
+          <AiAuditScreen
+            currentUser={currentUser}
+            isPro={subscription.isPro}
+            onOpenProModal={() => setProModalVisible(true)}
+            onBackToDashboard={() => setActiveTab('DASH')}
+          />
+        )}
+        {activeTab === 'HISTORY' && (
+          <HistoryScreen
+            currentUser={currentUser}
+            isPro={subscription.isPro}
+            onOpenProModal={() => setProModalVisible(true)}
+          />
+        )}
       </View>
 
       {/* Barre de Navigation Inférieure (Dock Tabs) */}
@@ -217,7 +284,7 @@ function MainApp() {
             styles.dockLabel,
             { color: activeTab === 'SUPERVISION' ? themeColors.accentEmerald : themeColors.textMuted },
             activeTab === 'SUPERVISION' && styles.dockLabelActive
-          ]}>Tableau</Text>
+          ]}>{subscription.isPro ? 'Tableau' : 'Tableau 👑'}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -241,7 +308,7 @@ function MainApp() {
             styles.dockLabel,
             { color: activeTab === 'AUDIT' ? themeColors.accentEmerald : themeColors.textMuted },
             activeTab === 'AUDIT' && styles.dockLabelActive
-          ]}>Audit IA</Text>
+          ]}>{subscription.isPro ? 'Audit IA' : 'Audit 👑'}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -256,6 +323,19 @@ function MainApp() {
           ]}>Activité</Text>
         </TouchableOpacity>
       </View>
+      {/* Modal Global Pass Budgéo Pro */}
+      <BudgeoProModal
+        visible={proModalVisible}
+        onClose={() => setProModalVisible(false)}
+        subscription={subscription}
+        currency={currentUser?.currency || 'FCFA'}
+        onSubscriptionChanged={(next) => {
+          setSubscription(next);
+          if (next.isPro) {
+            ApiService.hydrateFromRemote().catch(() => {});
+          }
+        }}
+      />
     </MobileSimulatorWrapper>
   );
 }
@@ -346,6 +426,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6
+  },
+  proHeaderBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 99,
+    borderWidth: 1
+  },
+  proHeaderBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.3
   },
   logoutBtn: {
     paddingHorizontal: 12,

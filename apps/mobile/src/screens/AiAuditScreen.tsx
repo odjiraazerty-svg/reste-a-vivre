@@ -13,6 +13,7 @@ import { RavAuditEngine, SubscriptionAuditItem } from '@rav/engine';
 import { StorageService } from '../services/storage';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
+import { ProGateCard } from '../components/ProGateCard';
 
 interface SubscriptionStateItem extends SubscriptionAuditItem {
   optimized: boolean;
@@ -119,7 +120,12 @@ const getSubscriptionsForCurrency = (curr: string): SubscriptionStateItem[] => {
   ];
 };
 
-export const AiAuditScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) => {
+export const AiAuditScreen: React.FC<{
+  currentUser?: any;
+  isPro?: boolean;
+  onOpenProModal?: () => void;
+  onBackToDashboard?: () => void;
+}> = ({ currentUser, isPro = false, onOpenProModal, onBackToDashboard }) => {
   const { colors: themeColors, isDark } = useTheme();
   const [latteDays, setLatteDays] = useState(3);
   const [currency, setCurrency] = useState('€');
@@ -149,7 +155,7 @@ export const AiAuditScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
 
   const toggleSub = (id: string) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
 
     setSubscriptions(prev =>
@@ -169,10 +175,27 @@ export const AiAuditScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
 
   const handleApply = () => {
     try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     alert(`🎉 Félicitations ! Vos +${totalDailyGain.toLocaleString()} ${currency}/jour ont été réinjectés dans votre Budget.`);
   };
+
+  if (!isPro) {
+    return (
+      <ProGateCard
+        icon="💡"
+        title="Audit IA & Chasse aux Charges"
+        subtitle="Identifiez automatiquement vos abonnements dormants, doublons et micro-dépenses pour libérer du pouvoir d'achat chaque jour."
+        highlights={[
+          'Détection des abonnements peu utilisés ou en doublon',
+          'Simulateur d’économies sur les micro-dépenses quotidiennes',
+          'Projection instantanée du gain annuel sur votre budget'
+        ]}
+        onUnlockPress={() => onOpenProModal?.()}
+        onBackToDashboard={onBackToDashboard}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: themeColors.bgDeep }]}>
@@ -268,7 +291,7 @@ export const AiAuditScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                 style={[styles.stepBtn, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0' }]}
                 onPress={() => {
                   if (latteDays > 0) {
-                    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch (e) { }
+                    try { Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {}); } catch (e) { }
                     setLatteDays(latteDays - 1);
                   }
                 }}
@@ -280,7 +303,7 @@ export const AiAuditScreen: React.FC<{ currentUser?: any }> = ({ currentUser }) 
                 style={[styles.stepBtn, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0' }]}
                 onPress={() => {
                   if (latteDays < 5) {
-                    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch (e) { }
+                    try { Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {}); } catch (e) { }
                     setLatteDays(latteDays + 1);
                   }
                 }}

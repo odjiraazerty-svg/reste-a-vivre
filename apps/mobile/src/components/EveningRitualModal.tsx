@@ -53,7 +53,7 @@ export const EveningRitualModal: React.FC<EveningRitualModalProps> = ({
 
   const handleStep = (pocketKey: PocketType, delta: number) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
 
     setAdjustments((prev) => ({
@@ -68,7 +68,7 @@ export const EveningRitualModal: React.FC<EveningRitualModalProps> = ({
 
   const handleFinish = (transferSurplus: boolean) => {
     try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     onComplete(adjustments, transferSurplus);
     onClose();

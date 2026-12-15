@@ -53,7 +53,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
 
   const handleAdjustPocketPct = (key: string, delta: number) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
 
     setInitialPockets(prev =>
@@ -69,7 +69,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
 
   const handleAutoBalance = () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
 
     const nonCushionTotal = initialPockets
@@ -99,7 +99,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
     try {
       setLoading(true);
       try {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) { }
 
       let result;
@@ -116,13 +116,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
       }
 
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) { }
 
       onAuthSuccess(result.user);
     } catch (err: any) {
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) { }
       setErrorMessage(err.message || 'Une erreur est survenue lors de l\'authentification.');
     } finally {

@@ -1,11 +1,13 @@
 import { FastifyPluginAsync } from 'fastify';
 import { query } from '../db/pool';
+import { computeSubscriptionSnapshot, ensureSubscriptionSchema } from './subscriptions';
 
 let authSchemaEnsured = false;
 async function ensureAuthSchema() {
   if (authSchemaEnsured) return;
   try {
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tracking_mode VARCHAR(20) DEFAULT 'POCKETS'`);
+    await ensureSubscriptionSchema();
     authSchemaEnsured = true;
   } catch (err: any) {
     console.warn('[Auth Schema Ensure Warning]', err.message);
@@ -44,7 +46,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const rows = await query(
         `INSERT INTO users (email, username, password_hash, currency, tracking_mode)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, email, username, currency, weekend_strategy, tracking_mode, subscription_tier, created_at`,
+         RETURNING id, email, username, currency, weekend_strategy, tracking_mode, subscription_tier, subscription_plan, subscription_expires_at, created_at`,
         [finalEmail, finalUsername, passwordHash, currency, resolvedTrackingMode]
       );
 
@@ -80,12 +82,16 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
       const token = fastify.jwt.sign({ userId: user.id, username: user.username, email: user.email });
 
+      const sub = computeSubscriptionSnapshot(user);
+
       return {
         user: {
           ...user,
           weekendStrategy: user.weekend_strategy,
           trackingMode: user.tracking_mode || resolvedTrackingMode,
-          subscriptionTier: user.subscription_tier
+          subscriptionTier: sub.tier,
+          subscriptionPlan: sub.planCode,
+          subscriptionExpiresAt: sub.expiresAt
         },
         token
       };
@@ -110,7 +116,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       await ensureAuthSchema();
       // Recherche indifférente par pseudo ou par email
       const rows = await query(
-        `SELECT id, email, username, password_hash, currency, weekend_strategy, tracking_mode, subscription_tier
+        `SELECT id, email, username, password_hash, currency, weekend_strategy, tracking_mode,
+                subscription_tier, subscription_plan, subscription_expires_at
          FROM users 
          WHERE LOWER(username) = $1 OR LOWER(email) = $1`,
         [loginIdentifier]
@@ -122,6 +129,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
       const user = rows[0];
       const token = fastify.jwt.sign({ userId: user.id, username: user.username, email: user.email });
+      const sub = computeSubscriptionSnapshot(user);
 
       return {
         user: {
@@ -131,7 +139,9 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           currency: user.currency,
           weekendStrategy: user.weekend_strategy,
           trackingMode: user.tracking_mode || 'POCKETS',
-          subscriptionTier: user.subscription_tier
+          subscriptionTier: sub.tier,
+          subscriptionPlan: sub.planCode,
+          subscriptionExpiresAt: sub.expiresAt
         },
         token
       };
@@ -167,11 +177,21 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     await ensureAuthSchema();
     const userPayload = request.user as { userId: string };
     const rows = await query(
-      `SELECT id, email, username, currency, weekend_strategy, tracking_mode, safety_cushion_pct, subscription_tier, created_at
+      `SELECT id, email, username, currency, weekend_strategy, tracking_mode, safety_cushion_pct,
+              subscription_tier, subscription_plan, subscription_expires_at, created_at
        FROM users WHERE id = $1`,
       [userPayload.userId]
     );
 
-    return { user: rows[0] };
+    const row = rows[0];
+    const sub = row ? computeSubscriptionSnapshot(row) : null;
+    return {
+      user: row ? {
+        ...row,
+        subscriptionTier: sub?.tier || 'FREE',
+        subscriptionPlan: sub?.planCode || 'FREE',
+        subscriptionExpiresAt: sub?.expiresAt || null
+      } : null
+    };
   });
 };

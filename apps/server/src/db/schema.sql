@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS users (
     enable_daily_rollover BOOLEAN DEFAULT TRUE,
     tracking_mode VARCHAR(20) DEFAULT 'POCKETS', -- POCKETS, FREE
     safety_cushion_pct NUMERIC(4, 2) DEFAULT 0.10,
-    subscription_tier VARCHAR(20) DEFAULT 'FREE', -- FREE, PREMIUM_B2C, B2B_CORPORATE
+    subscription_tier VARCHAR(20) DEFAULT 'FREE', -- FREE, PRO
+    subscription_plan VARCHAR(20) DEFAULT 'FREE', -- FREE, PASS_1M, PASS_3M, PASS_1Y
+    subscription_expires_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -152,6 +154,54 @@ CREATE INDEX IF NOT EXISTS idx_expenses_pocket ON expenses(pocket_id, expense_da
 CREATE INDEX IF NOT EXISTS idx_expenses_sync_id ON expenses(client_sync_id);
 CREATE INDEX IF NOT EXISTS idx_cycles_user_active ON cycles(user_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_fixed_charges_user ON fixed_charges(user_id);
+
+-- 8. Table des Pass Prépayés Budgéo Pro (Solo, Famille 10 pers., Communauté 10+ pers. — prêt pour SasPay)
+CREATE TABLE IF NOT EXISTS subscription_passes (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan_code VARCHAR(20) NOT NULL, -- PASS_1M..1Y (Solo), FAM_1M..1Y (Famille), COM_1M..1Y (Communauté)
+    category VARCHAR(20) NOT NULL DEFAULT 'SOLO', -- SOLO, FAMILLE, COMMUNAUTE
+    duration_days INT NOT NULL,
+    max_members INT NOT NULL DEFAULT 1,
+    amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    currency VARCHAR(10) NOT NULL DEFAULT 'FCFA',
+    provider VARCHAR(30) NOT NULL DEFAULT 'MANUAL_PREVIEW', -- MANUAL_PREVIEW, SASPAY
+    transaction_ref VARCHAR(120) UNIQUE,
+    saspay_session_id VARCHAR(120),
+    group_name_draft VARCHAR(100),
+    raw_webhook_payload JSONB,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE', -- PENDING, PROCESSING, ACTIVE, EXPIRED, FAILED
+    starts_at TIMESTAMPTZ DEFAULT NOW(),
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_passes_user ON subscription_passes(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_subscription_passes_saspay ON subscription_passes(saspay_session_id);
+
+-- 9. Groupes Famille (max 10 pers.) & Communauté (10+ pers.) avec code d'invitation privé
+CREATE TABLE IF NOT EXISTS subscription_groups (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    owner_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category VARCHAR(20) NOT NULL, -- FAMILLE, COMMUNAUTE
+    name VARCHAR(100) NOT NULL,
+    invite_code VARCHAR(24) UNIQUE NOT NULL,
+    max_members INT NOT NULL DEFAULT 10, -- 10 pour FAMILLE, 100 (extensible) pour COMMUNAUTE
+    plan_code VARCHAR(20) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_groups_owner ON subscription_groups(owner_user_id);
+
+CREATE TABLE IF NOT EXISTS subscription_group_members (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    group_id UUID NOT NULL REFERENCES subscription_groups(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role VARCHAR(20) NOT NULL DEFAULT 'MEMBER', -- OWNER, MEMBER
+    joined_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_subscription_group_member UNIQUE (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_group_members_user ON subscription_group_members(user_id);
 
 -- Données initiales de démonstration (Compte Test)
 INSERT INTO users (id, email, password_hash, currency, weekend_strategy, subscription_tier)

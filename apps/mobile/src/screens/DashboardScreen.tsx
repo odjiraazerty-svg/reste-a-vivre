@@ -10,8 +10,6 @@ import {
   RefreshControl,
   Modal,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
   Image
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -26,13 +24,17 @@ import { StorageService, TrackingMode, DailyClosureRecord } from '../services/st
 import { ApiService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 
 export const DashboardScreen: React.FC<{
   navigation?: any;
   currentUser?: any;
+  isPro?: boolean;
+  onOpenProModal?: () => void;
   onOpenSupervision?: () => void;
-}> = ({ currentUser, onOpenSupervision }) => {
+}> = ({ currentUser, isPro = false, onOpenProModal, onOpenSupervision }) => {
   const { colors: themeColors, isDark } = useTheme();
+  const { bottomOffset, cardBottomPadding, maxModalHeight } = useKeyboardInset();
   const [modalVisible, setModalVisible] = useState(false);
   const [eveningVisible, setEveningVisible] = useState(false);
   const [pocketsModalVisible, setPocketsModalVisible] = useState(false);
@@ -333,6 +335,12 @@ export const DashboardScreen: React.FC<{
   }, [currency, runAutoClosureCheck]);
 
   const syncAndRefresh = useCallback(async () => {
+    if (!isPro) {
+      setSyncStatus('SYNCED');
+      await refreshFinancialEngine();
+      return;
+    }
+
     setSyncStatus('SYNCING');
     const res = await ApiService.hydrateFromRemote();
 
@@ -352,7 +360,7 @@ export const DashboardScreen: React.FC<{
     }
 
     await refreshFinancialEngine();
-  }, [refreshFinancialEngine]);
+  }, [isPro, refreshFinancialEngine]);
 
   const handlePullToRefresh = async () => {
     setRefreshing(true);
@@ -430,7 +438,7 @@ export const DashboardScreen: React.FC<{
 
   const handleOpenDailyIncomeModal = () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     setIncomeInputValue('');
     setIncomeNoteValue('');
@@ -444,7 +452,7 @@ export const DashboardScreen: React.FC<{
     }
 
     try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
 
     const todayStr = formatLocalDate(new Date());
@@ -465,7 +473,7 @@ export const DashboardScreen: React.FC<{
 
   const handleDeleteDailyIncome = async (id: string) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     await StorageService.deleteDailyIncomeLocally(id);
     await refreshFinancialEngine();
@@ -474,7 +482,7 @@ export const DashboardScreen: React.FC<{
 
   const handlePocketCardPress = (pocket: any) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     setSelectedPocketForExpense(pocket);
     setModalVisible(true);
@@ -507,18 +515,20 @@ export const DashboardScreen: React.FC<{
       }));
     }
 
-    // 2. Synchronisation transparente vers PostgreSQL en arrière-plan
-    setSyncStatus('SYNCING');
-    ApiService.syncPendingExpenses().then((res) => {
-      if (res.synced > 0) {
-        setSyncCount((prev) => prev + res.synced);
-        setSyncStatus('SYNCED');
-      } else if (res.error) {
-        setSyncStatus('OFFLINE');
-      } else {
-        setSyncStatus('SYNCED');
-      }
-    });
+    // 2. Synchronisation cloud multi-appareils réservée au Pass Budgéo Pro
+    if (isPro) {
+      setSyncStatus('SYNCING');
+      ApiService.syncPendingExpenses().then((res) => {
+        if (res.synced > 0) {
+          setSyncCount((prev) => prev + res.synced);
+          setSyncStatus('SYNCED');
+        } else if (res.error) {
+          setSyncStatus('OFFLINE');
+        } else {
+          setSyncStatus('SYNCED');
+        }
+      });
+    }
   };
 
   return (
@@ -551,19 +561,35 @@ export const DashboardScreen: React.FC<{
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-            <View style={[
-              styles.devisePill,
-              syncStatus === 'OFFLINE'
-                ? { backgroundColor: 'rgba(239, 68, 68, 0.14)', borderColor: 'rgba(239, 68, 68, 0.35)' }
-                : { backgroundColor: 'rgba(16, 185, 129, 0.14)', borderColor: 'rgba(16, 185, 129, 0.35)' }
-            ]}>
+            <TouchableOpacity
+              style={[
+                styles.devisePill,
+                !isPro
+                  ? { backgroundColor: 'rgba(197, 161, 77, 0.14)', borderColor: 'rgba(197, 161, 77, 0.4)' }
+                  : syncStatus === 'OFFLINE'
+                    ? { backgroundColor: 'rgba(239, 68, 68, 0.14)', borderColor: 'rgba(239, 68, 68, 0.35)' }
+                    : { backgroundColor: 'rgba(16, 185, 129, 0.14)', borderColor: 'rgba(16, 185, 129, 0.35)' }
+              ]}
+              onPress={() => onOpenProModal?.()}
+              activeOpacity={0.8}
+            >
               <Text style={[
                 styles.deviseText,
-                syncStatus === 'OFFLINE' ? { color: themeColors.accentRose } : { color: '#10B981' }
+                !isPro
+                  ? { color: '#C5A14D' }
+                  : syncStatus === 'OFFLINE'
+                    ? { color: themeColors.accentRose }
+                    : { color: '#10B981' }
               ]}>
-                {syncStatus === 'OFFLINE' ? '⚡ Local' : syncCount > 0 ? `☁️ Sync (${syncCount})` : '☁️ Connecté'}
+                {!isPro
+                  ? '📱 Local'
+                  : syncStatus === 'OFFLINE'
+                    ? '⚡ Local'
+                    : syncCount > 0
+                      ? `☁️ Sync (${syncCount})`
+                      : '☁️ Cloud'}
               </Text>
-            </View>
+            </TouchableOpacity>
             <View style={[styles.devisePill, { backgroundColor: themeColors.bgCard, borderColor: themeColors.borderSubtle }]}>
               <Text style={[styles.deviseText, { color: themeColors.accentAmber }]}>{currency}</Text>
             </View>
@@ -932,10 +958,12 @@ export const DashboardScreen: React.FC<{
               </View>
               <View>
                 <Text style={[styles.eveningTitle, { color: themeColors.textPrimary }]}>
-                  Tableau de bord de supervision
+                  Tableau de bord de supervision {!isPro ? '👑' : ''}
                 </Text>
                 <Text style={[styles.eveningSub, { color: themeColors.textSecondary }]}>
-                  Courbes 7j, quotas par poche & projections
+                  {isPro
+                    ? 'Courbes 7j, quotas, exports PDF & Word'
+                    : 'Fonction Pass Budgéo Pro • Courbes & Exports'}
                 </Text>
               </View>
             </View>
@@ -996,16 +1024,28 @@ export const DashboardScreen: React.FC<{
       />
 
       {/* Modal Rapide « 💰 Encaisser un gain » (Mode Payé par Jour — gains multiples cumulables) */}
-      <Modal visible={incomeModalVisible} animationType="slide" transparent>
-        <KeyboardAvoidingView
-          style={styles.incomeModalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <ScrollView
-            contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
-            keyboardShouldPersistTaps="handled"
+      <Modal
+        visible={incomeModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIncomeModalVisible(false)}
+      >
+        <View style={[styles.incomeModalOverlay, { paddingBottom: bottomOffset }]}>
+          <View
+            style={[
+              styles.incomeModalCard,
+              {
+                backgroundColor: themeColors.bgSurface,
+                borderColor: themeColors.borderSubtle,
+                maxHeight: maxModalHeight
+              }
+            ]}
           >
-            <View style={[styles.incomeModalCard, { backgroundColor: themeColors.bgSurface, borderColor: themeColors.borderSubtle }]}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: cardBottomPadding }}
+            >
               <View style={styles.incomeModalHeader}>
                 <View style={{ flex: 1, marginRight: 8 }}>
                   <Text style={[styles.incomeModalTitle, { color: themeColors.textPrimary }]}>
@@ -1040,7 +1080,6 @@ export const DashboardScreen: React.FC<{
                 onChangeText={setIncomeInputValue}
                 placeholder="Ex: 3000"
                 placeholderTextColor={themeColors.textMuted}
-                autoFocus
               />
 
               {/* Boutons Préréglages Rapides */}
@@ -1121,9 +1160,9 @@ export const DashboardScreen: React.FC<{
                   ))}
                 </View>
               ) : null}
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -1147,7 +1186,10 @@ const styles = StyleSheet.create({
   brandHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8
   },
   logoFrame: {
     width: 42,
@@ -1430,7 +1472,9 @@ const styles = StyleSheet.create({
   incomeModalCard: {
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
-    padding: 20,
+    paddingTop: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 0,
     borderWidth: 1
   },
   incomeModalHeader: {

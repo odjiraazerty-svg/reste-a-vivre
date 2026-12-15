@@ -20,6 +20,8 @@ import {
 } from '@rav/engine';
 import { StorageService, UserProfileCalibration, TrackingMode } from '../services/storage';
 import { ApiService } from '../services/api';
+import { exportReportAsPdf, exportReportAsWord } from '../services/reportExport';
+import { ProGateCard } from '../components/ProGateCard';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
 
@@ -28,6 +30,8 @@ type AppTab = 'DASH' | 'SUPERVISION' | 'SETTINGS' | 'AUDIT' | 'HISTORY';
 
 interface SupervisionScreenProps {
   currentUser?: any;
+  isPro?: boolean;
+  onOpenProModal?: () => void;
   onNavigate?: (tab: AppTab) => void;
 }
 
@@ -73,6 +77,8 @@ function formatAmount(value: number, currency: string): string {
 
 export const SupervisionScreen: React.FC<SupervisionScreenProps> = ({
   currentUser,
+  isPro = false,
+  onOpenProModal,
   onNavigate
 }) => {
   const { colors: themeColors, isDark } = useTheme();
@@ -86,6 +92,7 @@ export const SupervisionScreen: React.FC<SupervisionScreenProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
   const [selectedCurveIndex, setSelectedCurveIndex] = useState<number | null>(null);
+  const [exportToast, setExportToast] = useState<string | null>(null);
 
   const loadData = async () => {
     const [localExpenses, localPockets, calib, storedUser, localDailyIncomes, mode] = await Promise.all([
@@ -131,7 +138,7 @@ export const SupervisionScreen: React.FC<SupervisionScreenProps> = ({
 
   const handleSelectPeriod = (next: PeriodFilter) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
     setPeriod(next);
     setSelectedBarIndex(null);
@@ -813,6 +820,59 @@ export const SupervisionScreen: React.FC<SupervisionScreenProps> = ({
         ? themeColors.accentAmber
         : themeColors.accentEmerald;
 
+  const handleExport = async (format: 'PDF' | 'WORD') => {
+    try {
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
+    } catch {}
+
+    const payload = {
+      userName: currentUser?.username ? `@${currentUser.username}` : (currentUser?.email || 'Utilisateur'),
+      currency,
+      periodLabel: periodLabels[period],
+      cycleBudget: monthlyBudget,
+      totalSpent: spentInPeriod,
+      totalGains: engagementCurveData.totalGains7d,
+      fixedChargesCovered: payFrequency === 'MONTHLY'
+        ? fixedCharges
+        : (monthlyProvisionProgress?.coveredAmount || 0),
+      fixedChargesTarget: fixedCharges,
+      savingsCovered: payFrequency === 'MONTHLY'
+        ? sanctuarySavings
+        : (monthlySavingsProgress?.coveredAmount || 0),
+      savingsTarget: sanctuarySavings,
+      expenses: periodExpenses
+    };
+
+    try {
+      const msg = format === 'PDF'
+        ? await exportReportAsPdf(payload)
+        : await exportReportAsWord(payload);
+      setExportToast(msg);
+      setTimeout(() => setExportToast(null), 3500);
+    } catch (e) {
+      setExportToast('Impossible de générer l’export pour le moment.');
+      setTimeout(() => setExportToast(null), 3000);
+    }
+  };
+
+  if (!isPro) {
+    return (
+      <ProGateCard
+        icon="📈"
+        title="Tableau de Bord Avancé & Exports"
+        subtitle="Pilotez votre santé financière avec des courbes détaillées, le suivi de couverture de vos engagements mensuels et vos bilans PDF / Word."
+        highlights={[
+          'Courbe interactive Gains, Dépenses & Gap d’engagement',
+          'Suivi mensuel de la Part Loyer & Factures et de la Part Épargne',
+          'Graphique 7 jours, répartition par poche/libellé & alertes',
+          'Exports instantanés de vos bilans en PDF et Word'
+        ]}
+        onUnlockPress={() => onOpenProModal?.()}
+        onBackToDashboard={() => onNavigate?.('DASH')}
+      />
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: themeColors.bgDeep }]}>
       <ScrollView
@@ -884,6 +944,30 @@ export const SupervisionScreen: React.FC<SupervisionScreenProps> = ({
             );
           })}
         </View>
+
+        {/* 2b. Exports PDF & Word (Budgéo Pro) */}
+        <View style={styles.exportRow}>
+          <TouchableOpacity
+            style={[styles.exportBtn, { backgroundColor: themeColors.bgCard, borderColor: 'rgba(197, 161, 77, 0.4)' }]}
+            onPress={() => handleExport('PDF')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.exportBtnText, { color: themeColors.textPrimary }]}>📑 Export PDF</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.exportBtn, { backgroundColor: themeColors.bgCard, borderColor: 'rgba(56, 189, 248, 0.4)' }]}
+            onPress={() => handleExport('WORD')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.exportBtnText, { color: themeColors.textPrimary }]}>📄 Export Word</Text>
+          </TouchableOpacity>
+        </View>
+
+        {exportToast ? (
+          <View style={styles.exportToastBox}>
+            <Text style={styles.exportToastText}>{exportToast}</Text>
+          </View>
+        ) : null}
 
         {/* 3. Bannière si budget non calibré */}
         {!hasCalibration ? (
@@ -2586,5 +2670,37 @@ const styles = StyleSheet.create({
   curveSummaryVal: {
     fontSize: 12,
     fontWeight: '800'
+  },
+  exportRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12
+  },
+  exportBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center'
+  },
+  exportBtnText: {
+    fontSize: 12,
+    fontWeight: '800'
+  },
+  exportToastBox: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: '#10B981',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 12
+  },
+  exportToastText: {
+    color: '#10B981',
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center'
   }
 });

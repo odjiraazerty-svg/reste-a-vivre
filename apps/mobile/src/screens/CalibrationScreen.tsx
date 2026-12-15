@@ -172,7 +172,7 @@ export const CalibrationScreen: React.FC<{ currentUser?: any; onCalibrationSaved
 
   const handleSelectMainFreq = (next: 'DAILY' | 'WEEKLY' | 'FORTNIGHT' | 'MONTHLY') => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
     if (next === 'FORTNIGHT') {
       setPayFrequency(prev => (prev === 'BIWEEKLY' ? 'BIWEEKLY' : 'SEMI_MONTHLY'));
@@ -183,7 +183,7 @@ export const CalibrationScreen: React.FC<{ currentUser?: any; onCalibrationSaved
 
   const handleSave = async () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) { }
 
     setIsSaving(true);
@@ -230,7 +230,7 @@ export const CalibrationScreen: React.FC<{ currentUser?: any; onCalibrationSaved
       });
 
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) { }
 
       setSaveSuccessMsg(

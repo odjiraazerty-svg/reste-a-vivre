@@ -6,16 +6,14 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  StyleSheet,
-  SafeAreaView,
-  KeyboardAvoidingView,
-  Platform
+  StyleSheet
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { DynamicPocketDefinition, PocketConfig } from '@rav/engine';
 import { TrackingMode } from '../services/storage';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 
 interface NumpadModalProps {
   visible: boolean;
@@ -41,6 +39,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
   recentLabels = []
 }) => {
   const { colors: themeColors, isDark } = useTheme();
+  const { bottomOffset, cardBottomPadding, maxModalHeight } = useKeyboardInset();
   const [buffer, setBuffer] = useState('0');
   const [customLabel, setCustomLabel] = useState('');
   const [targetPocket, setTargetPocket] = useState<any>(null);
@@ -73,7 +72,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
 
   const handleKeyPress = (char: string) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
 
     if (buffer === '0' && char !== '.') {
@@ -88,7 +87,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
 
   const handleBackspace = () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
 
     if (buffer.length > 1) {
@@ -100,7 +99,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
 
   const handleQuickChip = (amount: string) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
     setBuffer(amount);
   };
@@ -109,7 +108,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
     const num = parseFloat(buffer);
     if (!isNaN(num) && num > 0) {
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) {}
       const pKey = pocket.id || pocket.key;
       const finalLabel = customLabel.trim() || pocket.name || 'Dépense';
@@ -124,7 +123,7 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
     const num = parseFloat(buffer);
     if (!isNaN(num) && num > 0) {
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
       } catch (e) {}
       const finalLabel = customLabel.trim() || 'Dépense libre';
       onValidate('FREE', num, finalLabel);
@@ -137,18 +136,30 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
   const numericAmount = parseFloat(buffer) || 0;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <KeyboardAvoidingView
-        style={[styles.overlay, { backgroundColor: isDark ? 'rgba(7, 9, 14, 0.94)' : 'rgba(15, 23, 42, 0.65)' }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View
+        style={[
+          styles.overlay,
+          {
+            backgroundColor: isDark ? 'rgba(7, 9, 14, 0.94)' : 'rgba(15, 23, 42, 0.65)',
+            paddingBottom: bottomOffset
+          }
+        ]}
       >
-        <SafeAreaView style={{ width: '100%' }}>
+        <View
+          style={[
+            styles.modalContent,
+            {
+              backgroundColor: themeColors.bgSurface,
+              borderColor: themeColors.borderSubtle,
+              maxHeight: maxModalHeight
+            }
+          ]}
+        >
           <ScrollView
-            contentContainerStyle={[
-              styles.modalContent,
-              { backgroundColor: themeColors.bgSurface, borderColor: themeColors.borderSubtle }
-            ]}
             keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: cardBottomPadding }}
           >
             {/* En-tête */}
             <View style={styles.header}>
@@ -348,8 +359,8 @@ export const NumpadModal: React.FC<NumpadModalProps> = ({
               </>
             )}
           </ScrollView>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -360,7 +371,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end'
   },
   modalContent: {
-    padding: 18,
+    paddingTop: 18,
+    paddingHorizontal: 18,
+    paddingBottom: 0,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1

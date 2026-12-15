@@ -75,7 +75,7 @@ export const PocketsManagementModal: React.FC<PocketsManagementModalProps> = ({
 
   const handleAdjustPct = (id: string, delta: number) => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
 
     const updated = items.map((p) => {
@@ -91,7 +91,7 @@ export const PocketsManagementModal: React.FC<PocketsManagementModalProps> = ({
 
   const handleAutoRebalance = () => {
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
 
     const balanced = RavPockets.autoBalanceWithCushion(items);
@@ -109,7 +109,7 @@ export const PocketsManagementModal: React.FC<PocketsManagementModalProps> = ({
           style: 'destructive',
           onPress: () => {
             try {
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
             } catch (e) {}
 
             const updated = items.filter((p) => p.id !== id);
@@ -129,7 +129,7 @@ export const PocketsManagementModal: React.FC<PocketsManagementModalProps> = ({
     }
 
     try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle.Light)?.catch?.(() => {});
     } catch (e) {}
 
     const newPocket: DynamicPocketDefinition = {
