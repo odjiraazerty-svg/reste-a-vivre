@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: 📱 Compiler l'APK Android
@@ -52,3 +55,17 @@ jobs:
           name: Budgeo-Mobile-App-Android
           path: apps/mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+      - name: 🚀 Publier l'APK en lien permanent (GitHub Release latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_FILE=$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK_FILE" Budgeo.apk
+          NOTES="Dernière version officielle de l'application Budgéo Android (commit ${{ github.sha }}). Lien permanent de téléchargement direct."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Budgeo.apk --clobber
+            gh release edit latest --title "Budgéo Android (Dernière version)" --notes "$NOTES" --latest
+          else
+            gh release create latest Budgeo.apk --title "Budgéo Android (Dernière version)" --notes "$NOTES" --latest
+          fi

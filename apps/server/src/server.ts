@@ -10,6 +10,7 @@ import { aiRoutes } from './routes/ai';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { paymentRoutes } from './routes/payments';
 import { adminApiRoutes, adminUiRoutes } from './routes/admin';
+import { downloadRoutes } from './routes/download';
 
 dotenv.config();
 
@@ -62,6 +63,7 @@ server.register(subscriptionRoutes, { prefix: '/api/v1/subscriptions' });
 server.register(paymentRoutes, { prefix: '/api/v1/payments' });
 server.register(adminApiRoutes, { prefix: '/api/v1/admin' });
 server.register(adminUiRoutes);
+server.register(downloadRoutes);
 
 // 4. Démarrage du Serveur
 const PORT = Number(process.env.PORT) || 4000;
