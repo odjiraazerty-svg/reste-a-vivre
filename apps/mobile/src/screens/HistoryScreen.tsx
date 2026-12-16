@@ -454,7 +454,16 @@ export const HistoryScreen: React.FC<{
         onRequestClose={() => setIsEditModalVisible(false)}
       >
         <View style={[styles.modalOverlay, { paddingBottom: bottomOffset }]}>
-          <View style={[styles.modalCard, { maxHeight: maxModalHeight }]}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: themeColors.bgSurface,
+                borderColor: themeColors.borderSubtle,
+                maxHeight: maxModalHeight
+              }
+            ]}
+          >
             <ScrollView
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -463,29 +472,36 @@ export const HistoryScreen: React.FC<{
               {/* Barre de titre du modal */}
               <View style={styles.modalHeader}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.modalTitle}>✏️ Corriger la Dépense</Text>
-                  <Text style={styles.modalSub}>
+                  <Text style={[styles.modalTitle, { color: themeColors.textPrimary }]}>✏️ Corriger la Dépense</Text>
+                  <Text style={[styles.modalSub, { color: themeColors.textSecondary }]}>
                     {isFreeMode ? 'Modifiez le montant, le libellé ou la date' : 'Modifiez le montant, la poche ou le libellé'}
                   </Text>
                 </View>
                 <TouchableOpacity
-                  style={styles.modalCloseBtn}
+                  style={[styles.modalCloseBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9' }]}
                   onPress={() => setIsEditModalVisible(false)}
                 >
-                  <Text style={styles.modalCloseText}>✕</Text>
+                  <Text style={[styles.modalCloseText, { color: themeColors.textSecondary }]}>✕</Text>
                 </TouchableOpacity>
               </View>
 
               {/* Champ Montant */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Montant ({currency})</Text>
+                <Text style={[styles.inputLabel, { color: themeColors.textSecondary }]}>Montant ({currency})</Text>
                 <TextInput
-                  style={styles.textInputLarge}
+                  style={[
+                    styles.textInputLarge,
+                    {
+                      backgroundColor: themeColors.bgInput,
+                      borderColor: themeColors.borderSubtle,
+                      color: themeColors.accentEmerald
+                    }
+                  ]}
                   keyboardType="numeric"
                   value={editAmount}
                   onChangeText={setEditAmount}
                   placeholder="0.00"
-                  placeholderTextColor={colors.textMuted}
+                  placeholderTextColor={themeColors.textMuted}
                 />
               </View>
 
@@ -562,25 +578,39 @@ export const HistoryScreen: React.FC<{
 
             {/* Champ Libellé */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Libellé / Note (Optionnel)</Text>
+              <Text style={[styles.inputLabel, { color: themeColors.textSecondary }]}>Libellé / Note (Optionnel)</Text>
               <TextInput
-                style={styles.textInput}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: themeColors.bgInput,
+                    borderColor: themeColors.borderSubtle,
+                    color: themeColors.textPrimary
+                  }
+                ]}
                 value={editLabel}
                 onChangeText={setEditLabel}
                 placeholder="Ex: Restaurant midi, Carburant..."
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={themeColors.textMuted}
               />
             </View>
 
             {/* Champ Date */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Date (AAAA-MM-JJ)</Text>
+              <Text style={[styles.inputLabel, { color: themeColors.textSecondary }]}>Date (AAAA-MM-JJ)</Text>
               <TextInput
-                style={styles.textInput}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: themeColors.bgInput,
+                    borderColor: themeColors.borderSubtle,
+                    color: themeColors.textPrimary
+                  }
+                ]}
                 value={editDate}
                 onChangeText={setEditDate}
                 placeholder="2026-11-01"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={themeColors.textMuted}
               />
             </View>
 
@@ -799,7 +829,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 4
   },
-  btnSaveEditText: { color: '#07090E', fontSize: 14.5, fontWeight: '800' },
+  btnSaveEditText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
   btnDeleteExpense: {
     paddingVertical: 11,
     borderRadius: 12,
@@ -808,6 +838,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.25)'
   },
-  btnDeleteExpenseText: { color: '#F87171', fontSize: 12.5, fontWeight: '700' },
+  btnDeleteExpenseText: { color: '#DC2626', fontSize: 12.5, fontWeight: '700' },
   btnDisabled: { opacity: 0.6 }
 });

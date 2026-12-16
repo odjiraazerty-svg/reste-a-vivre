@@ -16,6 +16,7 @@ import { StorageService, UserProfileCalibration } from '../services/storage';
 import { ApiService } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
+import { SupportContactBar } from '../components/SupportContactBar';
 
 const WEEKDAYS_FR = [
   { key: 1, label: 'Lun' },
@@ -682,6 +683,14 @@ export const CalibrationScreen: React.FC<{ currentUser?: any; onCalibrationSaved
             <Text style={styles.saveBtnText}>💾 Sauvegarder & Recalculer mon Budget</Text>
           )}
         </TouchableOpacity>
+
+        {/* Carte Assistance & Support discrète */}
+        <SupportContactBar
+          title="Assistance & Support Budgéo"
+          whatsappMessage="Bonjour Budgéo, j’ai besoin d’assistance sur mon application."
+          compact={false}
+          style={{ marginTop: 14, marginBottom: 12 }}
+        />
       </ScrollView>
     </SafeAreaView>
   );

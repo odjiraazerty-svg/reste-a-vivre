@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL, ApiService } from './api';
 import { StorageService } from './storage';
 
-export type PassCategory = 'SOLO' | 'FAMILLE' | 'COMMUNAUTE';
+export type PassCategory = 'SOLO' | 'FAMILLE' | 'COMMUNAUTE' | 'ENTREPRISE';
 
 export type PassPlanCode =
   | 'PASS_1M'
@@ -13,7 +13,10 @@ export type PassPlanCode =
   | 'FAM_1Y'
   | 'COM_1M'
   | 'COM_3M'
-  | 'COM_1Y';
+  | 'COM_1Y'
+  | 'ENT_1M'
+  | 'ENT_3M'
+  | 'ENT_1Y';
 
 export type SubscriptionTier = 'FREE' | 'PRO';
 
@@ -117,9 +120,17 @@ export const PASS_CATEGORIES: {
     code: 'COMMUNAUTE',
     icon: '🏘️',
     label: 'Communauté',
-    shortCap: '10+ pers.',
-    headline: 'Pass Communauté — Plus de 10 personnes',
-    description: 'Conçu pour les associations, tontines, coopératives, équipes et groupes de plus de 10 membres (11 à 100+ places).'
+    shortCap: '11–30 pers.',
+    headline: 'Pass Communauté — 11 à 30 personnes max',
+    description: 'Conçu pour les associations, tontines, coopératives et petits groupes de 11 à 30 membres (code COM-XXXXXX). Chaque membre garde son budget 100 % privé.'
+  },
+  {
+    code: 'ENTREPRISE',
+    icon: '🏢',
+    label: 'Entreprise',
+    shortCap: '31–100 emp.',
+    headline: 'Pass Entreprise — 31 à 100 employés',
+    description: 'Offrez Budgéo Pro comme avantage social à vos équipes (31 à 100 collaborateurs, ~200 FCFA/employé/mois, code ENT-XXXXXX). Chaque salarié gère son budget en toute confidentialité.'
   }
 ];
 
@@ -192,19 +203,19 @@ export const PASS_PLANS: PassPlanOption[] = [
     membersLabel: 'Jusqu’à 10 personnes',
     badge: '2 MOIS OFFERTS',
     subtitle: '365 jours • Toute la famille couverte 12 mois',
-    prices: { FCFA: 20000, EUR: 39.9, USD: 43.9, CHF: 39.9 },
+    prices: { FCFA: 20000, EUR: 34.9, USD: 38.9, CHF: 34.9 },
     savingsLabel: 'Économisez 4 000 FCFA'
   },
 
-  // ── COMMUNAUTÉ (plus de 10 personnes) — Base 5 000 FCFA / mois ──
+  // ── COMMUNAUTÉ (11 à 30 personnes max) — Base 5 000 FCFA / mois ──
   {
     code: 'COM_1M',
     category: 'COMMUNAUTE',
     name: 'Pass Communauté 1 mois',
     durationDays: 30,
-    maxMembers: 100,
-    membersLabel: 'Plus de 10 personnes',
-    subtitle: '30 jours • Associations, tontines, coopératives & équipes (11 à 100+)',
+    maxMembers: 30,
+    membersLabel: '11 à 30 personnes',
+    subtitle: '30 jours • Associations, tontines & coopératives (30 membres max)',
     prices: { FCFA: 5000, EUR: 9.99, USD: 10.99, CHF: 9.99 }
   },
   {
@@ -212,10 +223,10 @@ export const PASS_PLANS: PassPlanOption[] = [
     category: 'COMMUNAUTE',
     name: 'Pass Communauté 3 mois',
     durationDays: 90,
-    maxMembers: 100,
-    membersLabel: 'Plus de 10 personnes',
+    maxMembers: 30,
+    membersLabel: '11 à 30 personnes',
     badge: 'POPULAIRE • -17 %',
-    subtitle: '90 jours • Code communautaire dédié & gestion des membres',
+    subtitle: '90 jours • Code communautaire privé (jusqu’à 30 membres)',
     prices: { FCFA: 12500, EUR: 24.9, USD: 27.9, CHF: 24.9 },
     savingsLabel: 'Économisez 2 500 FCFA'
   },
@@ -224,12 +235,48 @@ export const PASS_PLANS: PassPlanOption[] = [
     category: 'COMMUNAUTE',
     name: 'Pass Communauté 1 an',
     durationDays: 365,
-    maxMembers: 100,
-    membersLabel: 'Plus de 10 personnes',
+    maxMembers: 30,
+    membersLabel: '11 à 30 personnes',
     badge: '2 MOIS OFFERTS',
-    subtitle: '365 jours • 10 mois payés = 12 mois pour toute la communauté',
-    prices: { FCFA: 50000, EUR: 99.9, USD: 109.9, CHF: 99.9 },
+    subtitle: '365 jours • 10 mois payés = 12 mois (jusqu’à 30 membres)',
+    prices: { FCFA: 50000, EUR: 84.9, USD: 94.9, CHF: 84.9 },
     savingsLabel: 'Économisez 10 000 FCFA'
+  },
+
+  // ── ENTREPRISE (31 à 100 employés) — Base 20 000 FCFA / mois ──
+  {
+    code: 'ENT_1M',
+    category: 'ENTREPRISE',
+    name: 'Pass Entreprise 1 mois',
+    durationDays: 30,
+    maxMembers: 100,
+    membersLabel: '31 à 100 employés',
+    subtitle: '30 jours • Jusqu’à 100 collaborateurs (~200 FCFA/employé)',
+    prices: { FCFA: 20000, EUR: 34.9, USD: 38.9, CHF: 34.9 }
+  },
+  {
+    code: 'ENT_3M',
+    category: 'ENTREPRISE',
+    name: 'Pass Entreprise 3 mois',
+    durationDays: 90,
+    maxMembers: 100,
+    membersLabel: '31 à 100 employés',
+    badge: 'POPULAIRE • -17 %',
+    subtitle: '90 jours • Code Entreprise dédié & gestion des collaborateurs',
+    prices: { FCFA: 50000, EUR: 84.9, USD: 94.9, CHF: 84.9 },
+    savingsLabel: 'Économisez 10 000 FCFA'
+  },
+  {
+    code: 'ENT_1Y',
+    category: 'ENTREPRISE',
+    name: 'Pass Entreprise 1 an',
+    durationDays: 365,
+    maxMembers: 100,
+    membersLabel: '31 à 100 employés',
+    badge: '2 MOIS OFFERTS',
+    subtitle: '365 jours • 10 mois payés = 12 mois (jusqu’à 100 employés)',
+    prices: { FCFA: 200000, EUR: 349.0, USD: 389.0, CHF: 349.0 },
+    savingsLabel: 'Économisez 40 000 FCFA'
   }
 ];
 
@@ -251,6 +298,7 @@ export function resolvePlanCategory(planCode?: string | null): PassCategory {
   if (!planCode) return 'SOLO';
   if (planCode.startsWith('FAM_')) return 'FAMILLE';
   if (planCode.startsWith('COM_')) return 'COMMUNAUTE';
+  if (planCode.startsWith('ENT_')) return 'ENTREPRISE';
   return 'SOLO';
 }
 
@@ -269,7 +317,7 @@ export function formatPlanPrice(plan: PassPlanOption, currency: string): string 
 }
 
 function generateLocalInviteCode(category: PassCategory): string {
-  const prefix = category === 'COMMUNAUTE' ? 'COM' : 'FAM';
+  const prefix = category === 'ENTREPRISE' ? 'ENT' : category === 'COMMUNAUTE' ? 'COM' : 'FAM';
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let body = '';
   for (let i = 0; i < 6; i++) {
@@ -526,14 +574,16 @@ export class SubscriptionService {
     const nextExpiry = new Date(baseMs + plan.durationDays * 24 * 60 * 60 * 1000);
 
     let localGroup: SubscriptionGroupInfo | null = null;
-    if (plan.category === 'FAMILLE' || plan.category === 'COMMUNAUTE') {
+    if (plan.category === 'FAMILLE' || plan.category === 'COMMUNAUTE' || plan.category === 'ENTREPRISE') {
       const ownerName = user?.username ? `@${user.username}` : (user?.email?.split('@')[0] || 'Gestionnaire');
       const existingCode = current.group?.category === plan.category
         ? current.group.inviteCode
         : generateLocalInviteCode(plan.category);
       const defaultName = plan.category === 'FAMILLE'
         ? `Famille ${ownerName.replace(/^@/, '')}`
-        : `Communauté ${ownerName.replace(/^@/, '')}`;
+        : plan.category === 'ENTREPRISE'
+          ? `Entreprise ${ownerName.replace(/^@/, '')}`
+          : `Communauté ${ownerName.replace(/^@/, '')}`;
 
       localGroup = {
         id: current.group?.id || `local-group-${Date.now()}`,
@@ -609,7 +659,7 @@ export class SubscriptionService {
   ): Promise<{ success: boolean; state?: SubscriptionState; message: string }> {
     const clean = inviteCode.trim().toUpperCase();
     if (!clean || clean.length < 5) {
-      return { success: false, message: 'Veuillez saisir un code valide (ex: FAM-XXXXXX ou COM-XXXXXX).' };
+      return { success: false, message: 'Veuillez saisir un code valide (ex: FAM-XXXXXX, COM-XXXXXX ou ENT-XXXXXX).' };
     }
 
     const token = await ApiService.getAuthToken();
@@ -641,19 +691,38 @@ export class SubscriptionService {
       } catch {}
     }
 
-    // Fallback mode aperçu local si le backend n'est pas encore redéployé et le code suit le format FAM- / COM-
-    if (clean.startsWith('FAM-') || clean.startsWith('COM-')) {
-      const category: PassCategory = clean.startsWith('COM-') ? 'COMMUNAUTE' : 'FAMILLE';
-      const planCode: PassPlanCode = category === 'COMMUNAUTE' ? 'COM_1M' : 'FAM_1M';
+    // Fallback mode aperçu local si le backend n'est pas encore redéployé et le code suit le format FAM- / COM- / ENT-
+    if (clean.startsWith('FAM-') || clean.startsWith('COM-') || clean.startsWith('ENT-')) {
+      const category: PassCategory = clean.startsWith('ENT-')
+        ? 'ENTREPRISE'
+        : clean.startsWith('COM-')
+          ? 'COMMUNAUTE'
+          : 'FAMILLE';
+      const planCode: PassPlanCode = category === 'ENTREPRISE'
+        ? 'ENT_1M'
+        : category === 'COMMUNAUTE'
+          ? 'COM_1M'
+          : 'FAM_1M';
+      const maxMembers = category === 'ENTREPRISE' ? 100 : category === 'COMMUNAUTE' ? 30 : 10;
+      const defaultGroupName = category === 'ENTREPRISE'
+        ? 'Entreprise Budgéo'
+        : category === 'COMMUNAUTE'
+          ? 'Communauté Budgéo'
+          : 'Groupe Famille Budgéo';
+      const categoryDisplay = category === 'ENTREPRISE'
+        ? 'Entreprise'
+        : category === 'COMMUNAUTE'
+          ? 'Communauté'
+          : 'Famille';
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const user = await StorageService.getCurrentUser();
       const meName = user?.username ? `@${user.username}` : 'Vous';
       const group: SubscriptionGroupInfo = {
         id: `joined-${clean}`,
         category,
-        name: category === 'FAMILLE' ? 'Groupe Famille Budgéo' : 'Communauté Budgéo',
+        name: defaultGroupName,
         inviteCode: clean,
-        maxMembers: category === 'FAMILLE' ? 10 : 100,
+        maxMembers,
         planCode,
         expiresAt,
         role: 'MEMBER',
@@ -671,10 +740,10 @@ export class SubscriptionService {
         group
       });
       await this.saveLocalState(next);
-      return { success: true, state: next, message: `Code ${clean} reconnu ! Votre accès Budgéo Pro (${category === 'FAMILLE' ? 'Famille' : 'Communauté'}) est actif.` };
+      return { success: true, state: next, message: `Code ${clean} reconnu ! Votre accès Budgéo Pro (${categoryDisplay}) est actif.` };
     }
 
-    return { success: false, message: 'Code introuvable. Utilisez un code au format FAM-XXXXXX ou COM-XXXXXX.' };
+    return { success: false, message: 'Code introuvable. Utilisez un code au format FAM-XXXXXX, COM-XXXXXX ou ENT-XXXXXX.' };
   }
 
   public static async removeGroupMember(memberId: string): Promise<SubscriptionState> {

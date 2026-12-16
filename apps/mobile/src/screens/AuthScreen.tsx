@@ -16,6 +16,7 @@ import { ApiService } from '../services/api';
 import { StoredUser } from '../services/storage';
 import { useTheme } from '../theme/ThemeContext';
 import { colors } from '../theme/colors';
+import { SupportContactBar } from '../components/SupportContactBar';
 
 interface AuthScreenProps {
   onAuthSuccess: (user: StoredUser) => void;
@@ -194,9 +195,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
               <Text style={styles.badgeHint}>Sans email requis</Text>
             </View>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: themeColors.bgInput,
+                  borderColor: themeColors.borderSubtle,
+                  color: themeColors.textPrimary
+                }
+              ]}
               placeholder={isLoginMode ? "Ex: pseudo ou vous@email.com" : "Ex: votre pseudo ou email..."}
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={themeColors.textMuted}
               value={identifier}
               onChangeText={setIdentifier}
               autoCapitalize="none"
@@ -206,11 +214,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
 
           {/* Champ Mot de Passe */}
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Mot de Passe</Text>
+            <Text style={[styles.fieldLabel, { color: themeColors.textSecondary }]}>Mot de Passe</Text>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: themeColors.bgInput,
+                  borderColor: themeColors.borderSubtle,
+                  color: themeColors.textPrimary
+                }
+              ]}
               placeholder="••••••••••••"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={themeColors.textMuted}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -257,10 +272,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     activeOpacity={0.8}
                   >
                     <Text style={styles.modeChoiceIcon}>📁</Text>
-                    <Text style={[styles.modeChoiceTitle, trackingMode === 'POCKETS' && styles.modeChoiceTitleActive]}>
+                    <Text
+                      style={[
+                        styles.modeChoiceTitle,
+                        { color: themeColors.textPrimary },
+                        trackingMode === 'POCKETS' && { color: isDark ? '#FFFFFF' : '#072152', fontWeight: '900' }
+                      ]}
+                    >
                       Poches guidées
                     </Text>
-                    <Text style={styles.modeChoiceSub}>4 enveloppes automatiques</Text>
+                    <Text style={[styles.modeChoiceSub, { color: themeColors.textSecondary }]}>4 enveloppes automatiques</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -272,19 +293,33 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     activeOpacity={0.8}
                   >
                     <Text style={styles.modeChoiceIcon}>✍️</Text>
-                    <Text style={[styles.modeChoiceTitle, trackingMode === 'FREE' && styles.modeChoiceTitleActive]}>
+                    <Text
+                      style={[
+                        styles.modeChoiceTitle,
+                        { color: themeColors.textPrimary },
+                        trackingMode === 'FREE' && { color: isDark ? '#FFFFFF' : '#072152', fontWeight: '900' }
+                      ]}
+                    >
                       Saisie libre
                     </Text>
-                    <Text style={styles.modeChoiceSub}>Libellé + montant direct</Text>
+                    <Text style={[styles.modeChoiceSub, { color: themeColors.textSecondary }]}>Libellé + montant direct</Text>
                   </TouchableOpacity>
                 </View>
               </View>
 
               {/* Vos 4 Poches Initiales Proposées (uniquement en mode Poches) */}
               {trackingMode === 'POCKETS' ? (
-                <View style={styles.pocketsSetupSection}>
+                <View
+                  style={[
+                    styles.pocketsSetupSection,
+                    {
+                      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.25)' : '#F4F7FC',
+                      borderColor: themeColors.borderSubtle
+                    }
+                  ]}
+                >
                   <View style={styles.pocketsSetupHeader}>
-                    <Text style={styles.fieldLabel}>Vos 4 Poches Initiales</Text>
+                    <Text style={[styles.fieldLabel, { color: themeColors.textSecondary }]}>Vos 4 Poches Initiales</Text>
                     <Text style={[
                       styles.totalPctBadge,
                       totalPercentage === 100 ? styles.totalPctValid : styles.totalPctWarning
@@ -292,18 +327,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                       Total : {totalPercentage}% {totalPercentage === 100 ? '✅' : '⚠️'}
                     </Text>
                   </View>
-                  <Text style={styles.pocketsSetupDesc}>
+                  <Text style={[styles.pocketsSetupDesc, { color: themeColors.textSecondary }]}>
                     Ajustez les pourcentages selon votre mode de vie (modifiable à tout moment) :
                   </Text>
 
                   <View style={styles.pocketsList}>
                     {initialPockets.map(p => (
-                      <View key={p.key} style={styles.pocketRow}>
+                      <View
+                        key={p.key}
+                        style={[
+                          styles.pocketRow,
+                          {
+                            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : '#FFFFFF',
+                            borderColor: themeColors.borderSubtle
+                          }
+                        ]}
+                      >
                         <View style={styles.pocketRowLeft}>
                           <Text style={styles.pocketIcon}>{p.icon}</Text>
                           <View>
-                            <Text style={styles.pocketName}>{p.name}</Text>
-                            <Text style={styles.pocketRole}>
+                            <Text style={[styles.pocketName, { color: themeColors.textPrimary }]}>{p.name}</Text>
+                            <Text style={[styles.pocketRole, { color: themeColors.textSecondary }]}>
                               {p.key === 'cushion' ? 'Amortisseur anti-découvert' : 'Dépenses courantes'}
                             </Text>
                           </View>
@@ -311,7 +355,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
 
                         <View style={styles.pocketControls}>
                           <TouchableOpacity
-                            style={styles.stepBtn}
+                            style={[styles.stepBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#EBF1FB', borderColor: themeColors.borderSubtle }]}
                             onPress={() => handleAdjustPocketPct(p.key, -0.05)}
                           >
                             <Text style={styles.stepBtnText}>-5%</Text>
@@ -365,6 +409,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
             )}
           </TouchableOpacity>
         </View>
+
+        {/* Assistance discrète (Mot de passe oublié / Support) */}
+        <SupportContactBar
+          title={isLoginMode ? 'Mot de passe oublié ? Support' : 'Besoin d’aide ? Support'}
+          whatsappMessage="Bonjour Budgéo, j’ai besoin d’assistance pour accéder à mon compte."
+          compact
+          style={{ marginTop: 14 }}
+        />
 
         {/* Mention de confidentialité */}
         <Text style={styles.footerNote}>

@@ -178,14 +178,14 @@ CREATE TABLE IF NOT EXISTS subscription_passes (
 CREATE INDEX IF NOT EXISTS idx_subscription_passes_user ON subscription_passes(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_subscription_passes_saspay ON subscription_passes(saspay_session_id);
 
--- 9. Groupes Famille (max 10 pers.) & Communauté (10+ pers.) avec code d'invitation privé
+-- 9. Groupes Famille (max 10), Communauté (max 30) & Entreprise (max 100+) avec code d'invitation privé
 CREATE TABLE IF NOT EXISTS subscription_groups (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     owner_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    category VARCHAR(20) NOT NULL, -- FAMILLE, COMMUNAUTE
+    category VARCHAR(20) NOT NULL, -- FAMILLE, COMMUNAUTE, ENTREPRISE
     name VARCHAR(100) NOT NULL,
     invite_code VARCHAR(24) UNIQUE NOT NULL,
-    max_members INT NOT NULL DEFAULT 10, -- 10 pour FAMILLE, 100 (extensible) pour COMMUNAUTE
+    max_members INT NOT NULL DEFAULT 10, -- 10 pour FAMILLE, 30 pour COMMUNAUTE, 100+ pour ENTREPRISE
     plan_code VARCHAR(20) NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),

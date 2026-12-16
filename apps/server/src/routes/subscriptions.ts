@@ -1,7 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { query } from '../db/pool';
 
-export type PassCategory = 'SOLO' | 'FAMILLE' | 'COMMUNAUTE';
+export type PassCategory = 'SOLO' | 'FAMILLE' | 'COMMUNAUTE' | 'ENTREPRISE';
 
 export type PassPlanCode =
   | 'PASS_1M'
@@ -12,7 +12,10 @@ export type PassPlanCode =
   | 'FAM_1Y'
   | 'COM_1M'
   | 'COM_3M'
-  | 'COM_1Y';
+  | 'COM_1Y'
+  | 'ENT_1M'
+  | 'ENT_3M'
+  | 'ENT_1Y';
 
 export interface PassPlanDefinition {
   code: PassPlanCode;
@@ -105,15 +108,15 @@ export const PASS_PLANS: PassPlanDefinition[] = [
     savingsLabel: 'Économisez 4 000 FCFA'
   },
 
-  // ── COMMUNAUTÉ (plus de 10 personnes) — Base 5 000 FCFA / mois ──
+  // ── COMMUNAUTÉ (11 à 30 personnes max) — Base 5 000 FCFA / mois ──
   {
     code: 'COM_1M',
     category: 'COMMUNAUTE',
     name: 'Pass Communauté 1 mois',
     durationDays: 30,
-    maxMembers: 100,
-    membersLabel: 'Plus de 10 personnes',
-    subtitle: '30 jours • Associations, tontines, coopératives & équipes (11 à 100+)',
+    maxMembers: 30,
+    membersLabel: '11 à 30 personnes',
+    subtitle: '30 jours • Associations, tontines, coopératives (jusqu’à 30 membres)',
     prices: { FCFA: 5000, EUR: 9.99, USD: 10.99, CHF: 9.99 }
   },
   {
@@ -121,10 +124,10 @@ export const PASS_PLANS: PassPlanDefinition[] = [
     category: 'COMMUNAUTE',
     name: 'Pass Communauté 3 mois',
     durationDays: 90,
-    maxMembers: 100,
-    membersLabel: 'Plus de 10 personnes',
+    maxMembers: 30,
+    membersLabel: '11 à 30 personnes',
     badge: 'POPULAIRE • -17 %',
-    subtitle: '90 jours • Code communautaire dédié & gestion des membres',
+    subtitle: '90 jours • Code communautaire dédié (jusqu’à 30 membres)',
     prices: { FCFA: 12500, EUR: 24.9, USD: 27.9, CHF: 24.9 },
     savingsLabel: 'Économisez 2 500 FCFA'
   },
@@ -133,12 +136,48 @@ export const PASS_PLANS: PassPlanDefinition[] = [
     category: 'COMMUNAUTE',
     name: 'Pass Communauté 1 an',
     durationDays: 365,
-    maxMembers: 100,
-    membersLabel: 'Plus de 10 personnes',
+    maxMembers: 30,
+    membersLabel: '11 à 30 personnes',
     badge: '2 MOIS OFFERTS',
-    subtitle: '365 jours • 10 mois payés = 12 mois pour toute la communauté',
+    subtitle: '365 jours • 10 mois payés = 12 mois (jusqu’à 30 membres)',
     prices: { FCFA: 50000, EUR: 99.9, USD: 109.9, CHF: 99.9 },
     savingsLabel: 'Économisez 10 000 FCFA'
+  },
+
+  // ── ENTREPRISE (31 à 100 employés, +100 sur devis) — Base 20 000 FCFA / mois ──
+  {
+    code: 'ENT_1M',
+    category: 'ENTREPRISE',
+    name: 'Pass Entreprise 1 mois',
+    durationDays: 30,
+    maxMembers: 100,
+    membersLabel: '31 à 100 employés',
+    subtitle: '30 jours • Avantage salarié, 100 % confidentiel (+100 sur devis)',
+    prices: { FCFA: 20000, EUR: 34.9, USD: 38.9, CHF: 34.9 }
+  },
+  {
+    code: 'ENT_3M',
+    category: 'ENTREPRISE',
+    name: 'Pass Entreprise 3 mois',
+    durationDays: 90,
+    maxMembers: 100,
+    membersLabel: '31 à 100 employés',
+    badge: 'POPULAIRE • -17 %',
+    subtitle: '90 jours • Code Entreprise privé (ENT-) & gestion des licences',
+    prices: { FCFA: 50000, EUR: 84.9, USD: 94.9, CHF: 84.9 },
+    savingsLabel: 'Économisez 10 000 FCFA'
+  },
+  {
+    code: 'ENT_1Y',
+    category: 'ENTREPRISE',
+    name: 'Pass Entreprise 1 an',
+    durationDays: 365,
+    maxMembers: 100,
+    membersLabel: '31 à 100 employés',
+    badge: '2 MOIS OFFERTS',
+    subtitle: '365 jours • 10 mois payés = 12 mois pour vos collaborateurs',
+    prices: { FCFA: 200000, EUR: 349.0, USD: 389.0, CHF: 349.0 },
+    savingsLabel: 'Économisez 40 000 FCFA'
   }
 ];
 
@@ -146,11 +185,12 @@ export function resolvePlanCategory(planCode?: string | null): PassCategory {
   if (!planCode) return 'SOLO';
   if (planCode.startsWith('FAM_')) return 'FAMILLE';
   if (planCode.startsWith('COM_')) return 'COMMUNAUTE';
+  if (planCode.startsWith('ENT_')) return 'ENTREPRISE';
   return 'SOLO';
 }
 
 function generateInviteCode(category: PassCategory): string {
-  const prefix = category === 'COMMUNAUTE' ? 'COM' : 'FAM';
+  const prefix = category === 'ENTREPRISE' ? 'ENT' : category === 'COMMUNAUTE' ? 'COM' : 'FAM';
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let body = '';
   for (let i = 0; i < 6; i++) {
@@ -371,7 +411,7 @@ export async function applyPassActivation(params: {
     [plan.code, newExpiry.toISOString(), params.userId]
   );
 
-  if (plan.category === 'FAMILLE' || plan.category === 'COMMUNAUTE') {
+  if (plan.category === 'FAMILLE' || plan.category === 'COMMUNAUTE' || plan.category === 'ENTREPRISE') {
     const existingOwned = await query(
       `SELECT id FROM subscription_groups WHERE owner_user_id = $1 ORDER BY created_at DESC LIMIT 1`,
       [params.userId]
@@ -379,7 +419,9 @@ export async function applyPassActivation(params: {
     const ownerLabel = userRows[0].username || userRows[0].email?.split('@')[0] || 'Budgéo';
     const defaultName = plan.category === 'FAMILLE'
       ? `Famille ${ownerLabel}`
-      : `Communauté ${ownerLabel}`;
+      : plan.category === 'ENTREPRISE'
+        ? `Entreprise ${ownerLabel}`
+        : `Communauté ${ownerLabel}`;
 
     let groupId: string;
     if (existingOwned.length > 0) {
@@ -440,7 +482,8 @@ export const subscriptionRoutes: FastifyPluginAsync = async (fastify) => {
       categories: [
         { code: 'SOLO', label: 'Solo', membersLabel: '1 personne', maxMembers: 1 },
         { code: 'FAMILLE', label: 'Famille', membersLabel: 'Jusqu’à 10 personnes', maxMembers: 10 },
-        { code: 'COMMUNAUTE', label: 'Communauté', membersLabel: 'Plus de 10 personnes', maxMembers: 100 }
+        { code: 'COMMUNAUTE', label: 'Communauté', membersLabel: '11 à 30 personnes', maxMembers: 30 },
+        { code: 'ENTREPRISE', label: 'Entreprise', membersLabel: '31 à 100 employés (+100 devis)', maxMembers: 100 }
       ],
       plans: PASS_PLANS,
       freeFeatures: [
@@ -580,8 +623,8 @@ export const subscriptionRoutes: FastifyPluginAsync = async (fastify) => {
         [plan.code, newExpiry.toISOString(), userId]
       );
 
-      // Si Pass FAMILLE ou COMMUNAUTÉ : créer ou prolonger le groupe partagé + code d'invitation
-      if (plan.category === 'FAMILLE' || plan.category === 'COMMUNAUTE') {
+      // Si Pass FAMILLE, COMMUNAUTÉ ou ENTREPRISE : créer ou prolonger le groupe partagé + code d'invitation
+      if (plan.category === 'FAMILLE' || plan.category === 'COMMUNAUTE' || plan.category === 'ENTREPRISE') {
         const existingOwned = await query(
           `SELECT id, invite_code FROM subscription_groups WHERE owner_user_id = $1 ORDER BY created_at DESC LIMIT 1`,
           [userId]
@@ -589,7 +632,9 @@ export const subscriptionRoutes: FastifyPluginAsync = async (fastify) => {
         const ownerLabel = userRows[0].username || userRows[0].email?.split('@')[0] || 'Budgéo';
         const defaultName = plan.category === 'FAMILLE'
           ? `Famille ${ownerLabel}`
-          : `Communauté ${ownerLabel}`;
+          : plan.category === 'ENTREPRISE'
+            ? `Entreprise ${ownerLabel}`
+            : `Communauté ${ownerLabel}`;
 
         let groupId: string;
         if (existingOwned.length > 0) {
@@ -685,9 +730,21 @@ export const subscriptionRoutes: FastifyPluginAsync = async (fastify) => {
         );
         const currentCount = countRows[0]?.cnt || 0;
 
-        if (g.category === 'FAMILLE' && currentCount >= Number(g.maxMembers || 10)) {
+        const maxCap = Number(g.maxMembers || (g.category === 'FAMILLE' ? 10 : g.category === 'COMMUNAUTE' ? 30 : 100));
+
+        if (currentCount >= maxCap) {
+          if (g.category === 'FAMILLE') {
+            return reply.status(400).send({
+              error: 'Ce Pass Famille a atteint sa limite de 10 personnes. Passez au Pass Communauté (jusqu’à 30 personnes).'
+            });
+          }
+          if (g.category === 'COMMUNAUTE') {
+            return reply.status(400).send({
+              error: 'Ce Pass Communauté a atteint sa limite de 30 personnes. Passez au Pass Entreprise (jusqu’à 100 employés).'
+            });
+          }
           return reply.status(400).send({
-            error: 'Ce Pass Famille a atteint sa limite de 10 personnes. Passez au Pass Communauté (+10 personnes).'
+            error: `Ce Pass Entreprise a atteint sa limite de ${maxCap} employés. Contactez le support (+225 01 42 95 84 96) pour étendre votre capacité.`
           });
         }
 

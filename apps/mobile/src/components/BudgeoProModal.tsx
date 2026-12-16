@@ -29,6 +29,7 @@ import {
 } from '../services/subscription';
 import { useTheme } from '../theme/ThemeContext';
 import { useKeyboardInset } from '../hooks/useKeyboardInset';
+import { SupportContactBar } from './SupportContactBar';
 
 interface BudgeoProModalProps {
   visible: boolean;
@@ -261,7 +262,11 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
 
   const handleShareInviteCode = async () => {
     if (!subscription.group) return;
-    const catLabel = subscription.group.category === 'COMMUNAUTE' ? 'Communauté' : 'Famille';
+    const catLabel = subscription.group.category === 'ENTREPRISE'
+      ? 'Entreprise'
+      : subscription.group.category === 'COMMUNAUTE'
+        ? 'Communauté'
+        : 'Famille';
     const msg = `👑 Rejoins notre Pass Budgéo Pro ${catLabel} (${subscription.group.name}) !\n\n1. Ouvre Budgéo\n2. Touche « ⭐ PASSER PRO »\n3. Touche « J'ai un code » et saisis : ${subscription.group.inviteCode}\n\nTon budget reste 100 % privé et personnel.`;
 
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -310,8 +315,19 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
   };
 
   const statusBadgeTitle = subscription.isPro
-    ? `${subscription.category === 'FAMILLE' ? '👨‍👩‍👧‍👦 PASS FAMILLE' : subscription.category === 'COMMUNAUTE' ? '🏘️ PASS COMMUNAUTÉ' : '👑 PASS SOLO'} PRO • ${subscription.daysRemaining}J RESTANT${subscription.daysRemaining > 1 ? 'S' : ''}`
+    ? `${subscription.category === 'FAMILLE' ? '👨‍👩‍👧‍👦 PASS FAMILLE' : subscription.category === 'COMMUNAUTE' ? '🏘️ PASS COMMUNAUTÉ' : subscription.category === 'ENTREPRISE' ? '🏢 PASS ENTREPRISE' : '👑 PASS SOLO'} PRO • ${subscription.daysRemaining}J RESTANT${subscription.daysRemaining > 1 ? 'S' : ''}`
     : '🌱 OFFRE GRATUITE (DÉCOUVERTE)';
+
+  const openEnterpriseQuote = () => {
+    const url = 'https://wa.me/2250142958496?text=' + encodeURIComponent(
+      'Bonjour Budgéo, nous souhaitons un devis Pass Entreprise sur mesure pour plus de 100 employés.'
+    );
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    Linking.openURL(url).catch(() => {});
+  };
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -341,7 +357,7 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                   </Text>
                 </View>
                 <Text style={[styles.subtitle, { color: themeColors.textSecondary }]}>
-                  Solo • Famille (10 pers.) • Communauté (+10 pers.) — Sans reconduction forcée
+                  Solo • Famille (10) • Communauté (30) • Entreprise (100) — Sans reconduction forcée
                 </Text>
               </View>
               <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -404,12 +420,17 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                 <View style={styles.groupHeaderRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.groupTitle, { color: themeColors.textPrimary }]}>
-                      {subscription.group.category === 'COMMUNAUTE' ? '🏘️' : '👨‍👩‍👧‍👦'} {subscription.group.name}
+                      {subscription.group.category === 'ENTREPRISE'
+                        ? '🏢'
+                        : subscription.group.category === 'COMMUNAUTE'
+                          ? '🏘️'
+                          : '👨‍👩‍👧‍👦'}{' '}
+                      {subscription.group.name}
                     </Text>
                     <Text style={[styles.groupMeta, { color: themeColors.textSecondary }]}>
-                      {subscription.group.category === 'FAMILLE'
-                        ? `${subscription.group.memberCount} / ${subscription.group.maxMembers} personnes actives`
-                        : `${subscription.group.memberCount} membre${subscription.group.memberCount > 1 ? 's' : ''} actif${subscription.group.memberCount > 1 ? 's' : ''} • Capacité +10 personnes`}
+                      {`${subscription.group.memberCount} / ${subscription.group.maxMembers} ${
+                        subscription.group.category === 'ENTREPRISE' ? 'employés actifs' : 'membres actifs'
+                      }`}
                     </Text>
                   </View>
                   <View style={styles.rolePill}>
@@ -467,7 +488,7 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
               </View>
             ) : null}
 
-            {/* Sélecteur de Catégorie : SOLO | FAMILLE (10) | COMMUNAUTÉ (10+) */}
+            {/* Sélecteur de Catégorie en grille 2x2 : SOLO | FAMILLE (10) | COMMUNAUTÉ (11–30) | ENTREPRISE (31–100) */}
             <Text style={[styles.sectionTitle, { color: themeColors.textSecondary }]}>
               1. CHOISISSEZ VOTRE FORMULE
             </Text>
@@ -490,23 +511,26 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                     activeOpacity={0.85}
                   >
                     <Text style={styles.categoryIcon}>{cat.icon}</Text>
-                    <Text
-                      style={[
-                        styles.categoryLabel,
-                        { color: active ? '#FFFFFF' : themeColors.textPrimary }
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {cat.label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.categoryCap,
-                        { color: active ? '#FDE68A' : themeColors.textMuted }
-                      ]}
-                    >
-                      {cat.shortCap}
-                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.categoryLabel,
+                          { color: active ? '#FFFFFF' : themeColors.textPrimary }
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {cat.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.categoryCap,
+                          { color: active ? '#FDE68A' : themeColors.textMuted }
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {cat.shortCap}
+                      </Text>
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -544,10 +568,30 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                   placeholder={
                     selectedCategory === 'FAMILLE'
                       ? 'Nom de votre famille (ex: Famille Kouassi)'
-                      : 'Nom de votre communauté (ex: Coopérative Espoir)'
+                      : selectedCategory === 'ENTREPRISE'
+                        ? 'Nom de votre entreprise (ex: Société IvoireTech)'
+                        : 'Nom de votre communauté (ex: Coopérative Espoir)'
                   }
                   placeholderTextColor={themeColors.textMuted}
                 />
+              ) : null}
+
+              {selectedCategory === 'ENTREPRISE' ? (
+                <TouchableOpacity
+                  style={[
+                    styles.enterpriseQuoteBtn,
+                    {
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+                      borderColor: 'rgba(16, 185, 129, 0.45)'
+                    }
+                  ]}
+                  onPress={openEnterpriseQuote}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.enterpriseQuoteText}>
+                    💬 +100 employés ? Devis sur mesure via WhatsApp →
+                  </Text>
+                </TouchableOpacity>
               ) : null}
             </View>
 
@@ -709,7 +753,7 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                 activeOpacity={0.8}
               >
                 <Text style={[styles.joinToggleText, { color: themeColors.accentCyan }]}>
-                  🎟️ J’ai un code d’invitation Famille ou Communauté
+                  🎟️ J’ai un code Famille, Communauté ou Entreprise
                 </Text>
                 <Text style={{ color: themeColors.textMuted, fontWeight: '800' }}>
                   {showJoinInput ? '▲' : '▼'}
@@ -729,7 +773,7 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                     ]}
                     value={joinCodeInput}
                     onChangeText={setJoinCodeInput}
-                    placeholder="Ex: FAM-8K4P2Q ou COM-9X3M7R"
+                    placeholder="Ex: FAM-8K4P2Q, COM-9X3M7R ou ENT-4B7T2W"
                     placeholderTextColor={themeColors.textMuted}
                     autoCapitalize="characters"
                   />
@@ -776,6 +820,14 @@ export const BudgeoProModal: React.FC<BudgeoProModalProps> = ({
                 ))}
               </View>
             </View>
+
+            {/* Assistance Pass Solo / Famille / Communauté / Entreprise */}
+            <SupportContactBar
+              title="Question sur un Pass ou devis Entreprise ?"
+              whatsappMessage="Bonjour Budgéo, j’ai une question concernant les Pass Budgéo Pro (Solo, Famille, Communauté ou Entreprise)."
+              compact
+              style={{ marginBottom: 12 }}
+            />
 
             {/* Barre de simulation rapide (masquée en production Live SasPay) */}
             {!(gatewayConfig.enabled && gatewayConfig.mode === 'live') ? (
@@ -928,20 +980,37 @@ const styles = StyleSheet.create({
   },
   categoryTabsRow: {
     flexDirection: 'row',
-    gap: 7,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 7,
     marginBottom: 10
   },
   categoryTab: {
-    flex: 1,
-    borderRadius: 14,
+    width: '48.6%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 13,
     borderWidth: 1.5,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 10
+  },
+  categoryIcon: { fontSize: 18 },
+  categoryLabel: { fontSize: 12, fontWeight: '800' },
+  categoryCap: { fontSize: 10, fontWeight: '700', marginTop: 1 },
+  enterpriseQuoteBtn: {
+    marginTop: 8,
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
     alignItems: 'center'
   },
-  categoryIcon: { fontSize: 17, marginBottom: 2 },
-  categoryLabel: { fontSize: 12, fontWeight: '800' },
-  categoryCap: { fontSize: 9.5, fontWeight: '700', marginTop: 1 },
+  enterpriseQuoteText: {
+    color: '#10B981',
+    fontSize: 11,
+    fontWeight: '800'
+  },
   catInfoBox: {
     borderRadius: 13,
     borderWidth: 1,

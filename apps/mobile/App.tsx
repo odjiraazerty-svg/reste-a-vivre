@@ -181,7 +181,7 @@ function MainApp() {
           >
             <Text style={[styles.proHeaderBadgeText, { color: subscription.isPro ? '#C5A14D' : '#FDE68A' }]}>
               {subscription.isPro
-                ? `${subscription.category === 'FAMILLE' ? '👨‍👩‍👧‍👦 FAMILLE' : subscription.category === 'COMMUNAUTE' ? '🏘️ COMM.' : '👑 SOLO'} • ${subscription.daysRemaining}j`
+                ? `${subscription.category === 'FAMILLE' ? '👨‍👩‍👧‍👦 FAMILLE' : subscription.category === 'COMMUNAUTE' ? '🏘️ COMM.' : subscription.category === 'ENTREPRISE' ? '🏢 ENT.' : '👑 SOLO'} • ${subscription.daysRemaining}j`
                 : '⭐ PASSER PRO'}
             </Text>
           </TouchableOpacity>

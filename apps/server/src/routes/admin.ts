@@ -77,7 +77,8 @@ export const adminApiRoutes: FastifyPluginAsync = async (fastify) => {
             COUNT(*)::int AS "totalGroups",
             COUNT(*) FILTER (WHERE expires_at > NOW())::int AS "activeGroups",
             COUNT(*) FILTER (WHERE category = 'FAMILLE' AND expires_at > NOW())::int AS "activeFamilleGroups",
-            COUNT(*) FILTER (WHERE category = 'COMMUNAUTE' AND expires_at > NOW())::int AS "activeCommunauteGroups"
+            COUNT(*) FILTER (WHERE category = 'COMMUNAUTE' AND expires_at > NOW())::int AS "activeCommunauteGroups",
+            COUNT(*) FILTER (WHERE category = 'ENTREPRISE' AND expires_at > NOW())::int AS "activeEntrepriseGroups"
           FROM subscription_groups
         `),
         query(`
@@ -513,7 +514,7 @@ export const adminUiRoutes: FastifyPluginAsync = async (fastify) => {
       <div class="tabs">
         <button class="tab-btn active" data-tab="users" onclick="switchTab('users')">👥 Utilisateurs &amp; Mots de passe</button>
         <button class="tab-btn" data-tab="payments" onclick="switchTab('payments')">💳 Paiements &amp; Pass</button>
-        <button class="tab-btn" data-tab="groups" onclick="switchTab('groups')">👨‍👩‍👧‍👦 Groupes Famille / Communauté</button>
+        <button class="tab-btn" data-tab="groups" onclick="switchTab('groups')">👨‍👩‍👧‍👦 Groupes Famille / Comm. / Entreprise</button>
       </div>
 
       <!-- Onglet Utilisateurs -->
@@ -617,9 +618,12 @@ export const adminUiRoutes: FastifyPluginAsync = async (fastify) => {
         <option value="FAM_1M">👨‍👩‍👧‍👦 Pass Famille 1 mois (10 pers. — 2 000 FCFA)</option>
         <option value="FAM_3M">👨‍👩‍👧‍👦 Pass Famille 3 mois (10 pers. — 5 000 FCFA)</option>
         <option value="FAM_1Y">👨‍👩‍👧‍👦 Pass Famille 1 an (10 pers. — 20 000 FCFA)</option>
-        <option value="COM_1M">🏘️ Pass Communauté 1 mois (+10 pers. — 5 000 FCFA)</option>
-        <option value="COM_3M">🏘️ Pass Communauté 3 mois (+10 pers. — 12 500 FCFA)</option>
-        <option value="COM_1Y">🏘️ Pass Communauté 1 an (+10 pers. — 50 000 FCFA)</option>
+        <option value="COM_1M">🏘️ Pass Communauté 1 mois (max 30 pers. — 5 000 FCFA)</option>
+        <option value="COM_3M">🏘️ Pass Communauté 3 mois (max 30 pers. — 12 500 FCFA)</option>
+        <option value="COM_1Y">🏘️ Pass Communauté 1 an (max 30 pers. — 50 000 FCFA)</option>
+        <option value="ENT_1M">🏢 Pass Entreprise 1 mois (31–100 emp. — 20 000 FCFA)</option>
+        <option value="ENT_3M">🏢 Pass Entreprise 3 mois (31–100 emp. — 50 000 FCFA)</option>
+        <option value="ENT_1Y">🏢 Pass Entreprise 1 an (31–100 emp. — 200 000 FCFA)</option>
         <option value="FREE">🌱 Repasser en Offre Gratuite</option>
       </select>
       <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end;">
@@ -730,7 +734,8 @@ export const adminUiRoutes: FastifyPluginAsync = async (fastify) => {
       const map = {
         PASS_1M: 'Solo 1 mois', PASS_3M: 'Solo 3 mois', PASS_1Y: 'Solo 1 an',
         FAM_1M: 'Famille 1 mois', FAM_3M: 'Famille 3 mois', FAM_1Y: 'Famille 1 an',
-        COM_1M: 'Comm. 1 mois', COM_3M: 'Comm. 3 mois', COM_1Y: 'Comm. 1 an'
+        COM_1M: 'Comm. 1 mois', COM_3M: 'Comm. 3 mois', COM_1Y: 'Comm. 1 an',
+        ENT_1M: 'Entreprise 1 mois', ENT_3M: 'Entreprise 3 mois', ENT_1Y: 'Entreprise 1 an'
       };
       return map[code] || code || 'Pro';
     }
@@ -770,7 +775,7 @@ export const adminUiRoutes: FastifyPluginAsync = async (fastify) => {
           { label: 'Abonnés Budgéo Pro', val: d.users.proUsers, sub: d.users.expiringSoonUsers + ' expire(nt) sous 3 jours (J-3)', col: '#C5A14D' },
           { label: 'Offre Gratuite', val: d.users.freeUsers, sub: 'Comptes découverte', col: '#94A3B8' },
           { label: 'Encaissé SasPay', val: Math.round(d.payments.saspayRevenueXof).toLocaleString('fr-FR') + ' XOF', sub: d.payments.saspayPaidCount + ' paiement(s) validé(s)', col: '#10B981' },
-          { label: 'Groupes actifs', val: d.groups.activeGroups, sub: d.groups.activeFamilleGroups + ' Famille • ' + d.groups.activeCommunauteGroups + ' Communauté', col: '#A78BFA' }
+          { label: 'Groupes actifs', val: d.groups.activeGroups, sub: d.groups.activeFamilleGroups + ' Fam. • ' + d.groups.activeCommunauteGroups + ' Comm. • ' + (d.groups.activeEntrepriseGroups || 0) + ' Ent.', col: '#A78BFA' }
         ].map(k => '<div class="kpi"><div class="kpi-label">' + k.label + '</div><div class="kpi-val" style="color:' + k.col + '">' + k.val + '</div><div class="kpi-sub">' + k.sub + '</div></div>').join('');
       } catch (e) { showToast(e.message, true); }
     }
@@ -862,7 +867,7 @@ export const adminUiRoutes: FastifyPluginAsync = async (fastify) => {
           return;
         }
         tbody.innerHTML = d.groups.map(g => {
-          const cap = g.category === 'FAMILLE' ? (g.memberCount + ' / ' + g.maxMembers) : (g.memberCount + ' (+10)');
+          const cap = g.memberCount + ' / ' + g.maxMembers;
           return '<tr>' +
             '<td><strong>' + esc(g.name) + '</strong></td>' +
             '<td><span class="pill pill-pro">' + esc(g.category) + '</span></td>' +
