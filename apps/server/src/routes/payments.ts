@@ -410,25 +410,41 @@ export const paymentRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  // 4. Webhook serveur-à-serveur SasPay (HMAC-SHA256 + double vérification)
+  // 4a. Vérification de disponibilité (GET/HEAD) envoyée par SasPay Live lors de l'enregistrement du webhook
+  fastify.get('/webhook/saspay', async () => {
+    return { ok: true, service: 'Budgéo SasPay Webhook', ready: true };
+  });
+
+  // 4b. Webhook serveur-à-serveur SasPay (HMAC-SHA256 + double vérification)
   fastify.post('/webhook/saspay', async (request, reply) => {
     const rawBody: string = (request as any).rawBody || JSON.stringify(request.body || {});
     const signature = request.headers['x-webhook-signature'] as string | undefined;
     const timestamp = request.headers['x-webhook-timestamp'] as string | undefined;
     const eventHeader = request.headers['x-webhook-event'] as string | undefined;
 
+    const body: any = request.body || {};
+    const eventType = String(eventHeader || body?.event || body?.type || '').toLowerCase();
+
+    // Sonde de vérification / ping envoyée par SasPay lors de la création du webhook (ne modifie aucune donnée)
+    const isVerificationProbe =
+      eventType === 'webhook.test' ||
+      eventType === 'webhook.verify' ||
+      eventType === 'webhook.ping' ||
+      eventType === 'test' ||
+      eventType === 'ping' ||
+      (!eventType && Object.keys(body).length === 0);
+
+    if (isVerificationProbe) {
+      console.log('[SasPay Webhook] Sonde de vérification reçue:', eventType || 'ping');
+      return { received: true, verified: true, test: true, service: 'Budgéo SasPay Webhook' };
+    }
+
     if (!verifySasPaySignature(rawBody, timestamp, signature)) {
       console.warn('[SasPay Webhook] Signature HMAC invalide rejetée.');
       return reply.status(401).send({ error: 'Signature webhook invalide' });
     }
 
-    const body: any = request.body || {};
-    const eventType = String(eventHeader || body?.event || body?.type || '').toLowerCase();
     console.log('[SasPay Webhook] Événement reçu:', eventType);
-
-    if (eventType === 'webhook.test' || eventType === 'test') {
-      return { received: true, test: true, service: 'Budgéo SasPay Webhook' };
-    }
 
     try {
       await ensureSubscriptionSchema();
